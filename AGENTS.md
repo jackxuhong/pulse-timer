@@ -1,7 +1,8 @@
 # Pulse Timer: notes for AI agents
 
-The gym timer app of the Pulse family, planned as a native app for a Windows 8.1 touch tablet. **There is no
-code yet**, only the scope in [README.md](README.md). Don't start writing the app until the user asks for it.
+The gym timer of the Pulse family: one small native exe (C++17, Win32, Direct2D) for a Windows 8.1 touch tablet with a
+slow 32-bit Atom. Ported from [GymClock](https://github.com/jackxuhong/gym_clock) with its history. See
+[README.md](README.md) for what it does. **The link to Pulse Hub isn't built yet.**
 
 ## Shared documents
 
@@ -23,9 +24,30 @@ Keep it that way:
 - A change to the API, the workout record or live data goes into pulse-home first, then the hub, then the device apps.
 - This repo is public: no real names, workout data, passwords or home-network addresses, in tests and examples too.
 
-## Before writing code
+## Layout
 
-- Settle the Ride and Timer items in `requirements/open-items.md` with the user first, above all which language and
-  toolkit run on Windows 8.1.
-- Pulse Run is the working example of a device app: people cache, outbox, uploads and live data.
-- Once there is code, add its layout, build and test commands here.
+- `src/engine.h`: timers and strength sessions, no Windows calls. `src/exercises.h`: the built-in exercises.
+- `src/store.cpp`: everything saved in `Data\`, as text files. `src/i18n.cpp` and `lang/`: every visible string.
+- `src/main.cpp`: screens, touch, sound, speech. `src/update.cpp`: updates from this repo's GitHub Releases.
+- `src/selftest.cpp`: the checks. `installer/`, `package.cmd`, `bump.cmd`: see [docs/RELEASING.md](docs/RELEASING.md).
+
+## Commands
+
+It builds only on Windows, with VS 2022 Build Tools:
+
+```
+build.cmd      builds build\pulsetimer.exe and runs the self-checks
+package.cmd    the same, then makes the zip in dist\
+```
+
+On another system, open a pull request: CI builds it, runs the checks, tries the installer, and attaches the zip and a
+picture of each screen in both languages as **pulse-timer**. Look at the pictures after changing a screen.
+
+## Rules for changes
+
+- It must run on Windows 8.1, 32-bit, using only what comes with Windows. No runtime, framework or new dependency.
+- It must work fully offline. Save on the tablet first; the hub comes after, and never holds up a workout.
+- Never lose data: files are written to a temp file and swapped in. Keep reading every older format of `Data\`.
+- Text goes in both `lang/en.txt` and `lang/zh-Hans.txt`. Weights are saved in kg.
+- Keep each file's line endings: the `.cmd` files are CRLF.
+- Say clearly when something hasn't been tried on the real tablet. CI can't test sound, speech or touch.

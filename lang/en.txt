@@ -1,0 +1,295 @@
+# Pulse Timer strings: English. Every language falls back to this file.
+# key = value. {0} {1} are filled in by the app; keys ending .one/.other are picked by the count.
+# To add a language, copy this file to lang\<code>.txt (for example zh-Hant.txt) and translate the values.
+lang.name = English
+locale = en-US
+# UI font family: a font in fonts\ next to the exe, or an installed one
+font = Segoe UI
+# SAPI language id (hex) for spoken cues: 409 is US English
+tts = 409
+
+app.name = Pulse Timer
+btn.back = Back
+btn.cancel = Cancel
+btn.delete = Delete
+btn.end = End
+btn.exit = Exit
+btn.finish = Finish
+btn.home = Home
+btn.pause = Pause
+btn.restart = Restart
+btn.resume = Resume
+btn.skip = Skip
+btn.start = Start
+
+home.presets = Presets
+home.settings = Settings
+home.history = History
+
+profile.guest = Guest
+profile.pick = Who's training?
+set.profiles = Profiles
+profiles.new = NEW PROFILE
+profiles.add = Add
+profiles.added = Added {0}
+profiles.rename = Rename
+profiles.save = Save
+profiles.taken = That name is already taken
+profiles.builtin = Built in
+
+history.title = {0}'s history
+history.none = No workouts yet. Each one is saved here when it finishes or is ended.
+history.week = THIS WEEK
+history.workouts.one = {0} workout
+history.workouts.other = {0} workouts
+history.minutes = {0} min
+history.weeks = MINUTES PER WEEK
+history.ended = Ended early
+history.progress = Progress
+history.saved = Saved to {0}'s history
+history.saveerr = Couldn't save to the history. Check the Data folder isn't open elsewhere.
+# GetDateFormatEx pictures: a workout's day in lists, and a week's first day under the chart
+history.datefmt = ddd d MMM
+history.weekfmt = d MMM
+progress.kg = HEAVIEST SET (KG)
+progress.kg.lb = HEAVIEST SET (LB)
+progress.reps = TOTAL REPS
+progress.none = No strength sets yet. Log some, and each exercise's progress shows here.
+
+mode.stopwatch = Stopwatch
+mode.countdown = Countdown
+mode.amrap = AMRAP
+mode.emom = EMOM
+mode.tabata = Tabata
+mode.custom = Intervals
+mode.rest = Rest
+mode.strength = Strength
+
+# what each timer is good for, under its settings
+hint.stopwatch = Good for anything done for time: a run, a row, a set workout. Tap Lap at each split or round.
+hint.countdown = Good for planks and other holds, stretching, a cardio block, or any workout with a time cap.
+hint.amrap = As many rounds as possible: repeat a circuit until time's up, and tap +1 round after each one.
+hint.emom = Every minute on the minute: do the reps as each minute starts, and rest for what's left of it.
+hint.tabata = 20 s all out, 10 s rest, 8 rounds. Good for sprints, the bike, burpees or kettlebell swings.
+hint.custom = Your own work and rest steps. Good for boxing rounds, HIIT circuits and run/walk intervals.
+hint.rest = Rest between sets: 30–60 s for endurance, 1–2 min for building muscle, 2–5 min for heavy lifts.
+hint.strength = One exercise at a time: sets with rest between them, and the reps and weight of each set logged.
+
+phase.warmup = Warm-up
+phase.work = Work
+phase.rest = Rest
+
+preset.tabata = Classic Tabata
+preset.emom10 = EMOM 10
+preset.amrap20 = AMRAP 20
+preset.ladder = Sprint ladder
+preset.boxing = Boxing rounds
+preset.core = Core circuit
+
+field.warmup = Warm-up
+field.time = Time
+field.interval = Every
+field.work = Work
+field.rest = Rest
+field.rounds = Rounds
+field.sets = Sets
+field.setrest = Rest between sets
+
+setup.name = NAME (TO SAVE AS A PRESET)
+setup.save = Save preset
+setup.saved = Saved to presets
+setup.saveerr = Couldn't save. Check the Data folder isn't open elsewhere.
+setup.needname = Give it a name first
+setup.off = Off
+setup.countsup = counts up
+setup.total = Total {0}
+setup.more.one = and {0} more step
+setup.more.other = and {0} more steps
+setup.stepname = Name (optional)
+setup.addwork = + Work
+setup.addrest = + Rest
+rest.pick = Tap a time to start resting
+
+run.round = Round {0}/{1}
+run.set = Set {0}/{1}
+run.rounds.one = {0} round
+run.rounds.other = {0} rounds
+run.next = Next: {0} {1}
+run.last = Last step
+run.lap = Lap {0}: {1}
+run.lapbtn = Lap
+run.addround = +1 round
+run.paused = Paused
+
+done.title = Workout complete
+done.time = TOTAL TIME
+done.rounds.one = {0} round
+done.rounds.other = {0} rounds
+done.laps.one = {0} lap
+done.laps.other = {0} laps
+
+presets.none = No presets yet. Set up a workout and tap Save preset.
+
+lift.profile = WHO'S TRAINING
+lift.exercise = EXERCISE
+lift.sofar = THIS SESSION
+lift.sets.one = {0} set
+lift.sets.other = {0} sets
+lift.badprofile = Type a name: up to 24 letters, without \ / : * ? " < > |
+lift.needexercise = Pick an exercise
+lift.end = End session
+lift.setof = Set {0} of {1}
+lift.setnow = Set {0}
+lift.of = of {0}
+lift.prev = Set {0}: {1}
+lift.setval = {0} × {1} kg
+lift.setval.lb = {0} × {1} lb
+lift.repsonly = {0} reps
+lift.reps = REPS
+lift.weight = WEIGHT (KG)
+lift.weight.lb = WEIGHT (LB)
+lift.setdone = Set done
+lift.skiprest = Skip rest
+lift.addrest = +30 s
+lift.complete = {0} done
+lift.next = Next exercise
+lift.finish = Finish session
+lift.onemore = +1 set
+lift.summary = {0}'s session
+lift.addedkg = ADDED WEIGHT (KG)
+lift.addedkg.lb = ADDED WEIGHT (LB)
+lift.secs = SECONDS
+lift.secsval = {0} s
+
+# picking an exercise
+pick.add = + Add your own
+pick.none = Nothing here can be done with the equipment in Settings → My equipment.
+part.chest = Chest
+part.back = Back
+part.legs = Legs
+part.shoulders = Shoulders
+part.arms = Arms
+part.core = Core
+part.other = Other
+kind.weighted = Reps × kg
+kind.weighted.lb = Reps × lb
+kind.bodyweight = Reps (bodyweight)
+kind.hold = Seconds held
+equip.barbell = Barbell
+equip.dumbbells = Dumbbells
+equip.kettlebell = Kettlebell
+equip.pullup = Pull-up bar
+equip.dip = Dip bars
+equip.cable = Cable machine
+equip.bench = Bench
+set.exercises = Exercises
+set.equipment = My equipment
+equip.note = Tick what your gym has. Exercises that need something else are hidden from the lists; recent ones still show.
+exl.hide = Hide
+exl.show = Show
+exl.edit = Edit
+exl.hidden = Hidden
+exl.needs = Needs {0}
+exl.or = {0} or {1}
+exedit.new = New exercise
+exedit.edit = Edit exercise
+exedit.name = NAME
+exedit.part = BODY PART
+exedit.logs = LOGS
+exedit.taken = There's already an exercise called that
+dlg.delexbody = It's taken off the list. Past workouts keep it.
+progress.secs = LONGEST HOLD (S)
+
+# built-in exercises
+ex.bench_press = Bench press
+ex.incline_bench = Incline bench press
+ex.db_bench = Dumbbell bench press
+ex.pushup = Push-up
+ex.dips = Dips
+ex.chest_fly = Chest fly
+ex.deadlift = Deadlift
+ex.barbell_row = Barbell row
+ex.db_row = Dumbbell row
+ex.pullup = Pull-up
+ex.chinup = Chin-up
+ex.lat_pulldown = Lat pulldown
+ex.cable_row = Seated cable row
+ex.squat = Squat
+ex.front_squat = Front squat
+ex.rdl = Romanian deadlift
+ex.goblet_squat = Goblet squat
+ex.lunge = Lunge
+ex.split_squat = Bulgarian split squat
+ex.hip_thrust = Hip thrust
+ex.calf_raise = Calf raise
+ex.kb_swing = Kettlebell swing
+ex.ohp = Overhead press
+ex.db_press = Dumbbell shoulder press
+ex.lateral_raise = Lateral raise
+ex.rear_fly = Rear delt fly
+ex.face_pull = Face pull
+ex.curl = Biceps curl
+ex.hammer_curl = Hammer curl
+ex.barbell_curl = Barbell curl
+ex.pushdown = Triceps pushdown
+ex.skull_crusher = Skull crusher
+ex.oh_extension = Overhead triceps extension
+ex.plank = Plank
+ex.side_plank = Side plank
+ex.hanging_leg_raise = Hanging leg raise
+ex.ab_wheel = Ab wheel
+ex.russian_twist = Russian twist
+ex.dead_bug = Dead bug
+
+set.language = Language
+set.clock = Clock
+set.h24 = 24 hour
+set.h12 = 12 hour
+set.weight = Weight
+set.kg = kg
+set.lb = lb
+set.digits = Digit colour
+set.volbeep = Countdown
+set.volround = Next step
+set.volbuzz = Finish
+set.tone = Tone
+set.voice = Voice
+set.volvoice = Voice volume
+set.speech = Spoken cues
+set.on = On
+set.off = Off
+speech.novoice = No voice for this language is installed, so cues are beeps only.
+
+cue.halfway = Halfway
+cue.lastround = Last round
+cue.done = Workout complete
+cue.startset = Start set {0}
+
+set.version = Pulse Timer {0}
+set.checkupdate = Check for updates
+update.checking = Checking…
+update.latest = You have the latest version.
+update.checkfail = Couldn't check. Check the Wi-Fi and try again.
+update.title = Update available
+update.body = Version {0} is ready to install. You have {1}.
+update.install = Update
+update.ignore = Ignore
+update.retry = Try again
+update.failed = Update failed
+update.busy = Updating to {0}…
+update.busybody = Pulse Timer restarts by itself when it's done.
+update.err.download = Couldn't download it. Check the Wi-Fi and try again.
+update.err.damaged = The download was damaged. Try again.
+update.err.save = Couldn't save the download. Is the disk full?
+update.err.unzip = Couldn't unzip the download. Try again.
+update.err.start = Couldn't start the installer. Try again.
+
+dlg.exit = Exit Pulse Timer?
+dlg.exitbody = The tablet goes back to the Windows desktop.
+dlg.delete = Delete "{0}"?
+dlg.deletebody = The preset is removed for good.
+dlg.endsession = End this session?
+dlg.endsessionbody = Sets done so far are saved.
+dlg.delentry = Delete this workout?
+dlg.delentrybody = It's removed from the history for good.
+dlg.delprofilebody = Their history is deleted too.
