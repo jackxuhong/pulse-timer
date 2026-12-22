@@ -31,8 +31,8 @@ until the hardware is replaced. History and reports live on Pulse Hub.
 - Finished sessions are saved locally and sent to the hub (`POST /api/v1/workouts`) as `pulse.workout/1` records,
   from an outbox that waits for the hub. Existing history on the tablet can go up the same way as a backfill.
 - Live data to the hub's MQTT broker for Home Assistant (time left, round, what's next).
-- The record and API are described in
-  [Pulse Run's docs/workout-record.md](https://github.com/jackxuhong/pulse-run/blob/main/docs/workout-record.md);
+- The [record](https://github.com/jackxuhong/pulse-home/blob/main/architecture/workout-record.md) and
+  [API](https://github.com/jackxuhong/pulse-home/blob/main/architecture/api.md) are described in Pulse Home;
   a session uses `"app": "pulse-timer"`, `"activity": "timer"`, and a `timer` block with the plan, rounds, laps and
   lifts in place of `treadmill`.
 
