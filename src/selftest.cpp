@@ -334,7 +334,7 @@ int main() {
     }
     {   // the hub's replies, and the records sent to it
         Json j;
-        CHECK(parseJson(R"( {"a": [1, -2.5e3, true, null, {"b": "x\n\u6885\ud83d\ude00\"\\"}], "c": {}} )", &j) && j["a"].items.size() == 5);
+        CHECK(parseJson(" {\"a\": [1, -2.5e3, true, null, {\"b\": \"x\\n\\u6885\\ud83d\\ude00\\\"\\\\\"}], \"c\": {}} ", &j) && j["a"].items.size() == 5);
         CHECK(j["a"].items[1].s == "-2.5e3" && j["a"].items[4]["b"].s == "x\n\xE6\xA2\x85\xF0\x9F\x98\x80\"\\" && j["nope"]["x"].type == Json::Null);
         for (auto bad : { "", "{", "[1,]", "{\"a\" 1}", "\"\\u12\"", "\"\\ud83d\"", "[1] x", "<html>", "nul" }) CHECK(!parseJson(bad, &j));
         CHECK(!parseJson(std::string(100000, '['), &j));  // too deep, not a crash
@@ -342,7 +342,7 @@ int main() {
 
         std::vector<HubPerson> v;
         CHECK(!parseHubPeople("<html>a router</html>", &v) && !parseHubPeople("{\"profiles\": 1}", &v) && parseHubPeople("{\"profiles\": []}", &v) && v.empty());
-        CHECK(parseHubPeople(R"({"profiles":[{"id":"7","name":" Mei\nLi ","names":{"zh":"\u6885"},"settings":{"x":{"name":"no"}}},{"id":"7x","name":"Bad"},{"id":"8","name":"Sam","names":{}}],"server_time_ms":1})", &v));
+        CHECK(parseHubPeople("{\"profiles\":[{\"id\":\"7\",\"name\":\" Mei\\nLi \",\"names\":{\"zh\":\"\\u6885\"},\"settings\":{\"x\":{\"name\":\"no\"}}},{\"id\":\"7x\",\"name\":\"Bad\"},{\"id\":\"8\",\"name\":\"Sam\",\"names\":{}}],\"server_time_ms\":1}", &v));
         CHECK(v.size() == 2 && v[0].id == L"7" && v[0].name == L"Mei Li" && v[1].name == L"Sam");
         CHECK(hubNames(v[0], { L"en", L"zh-Hans" }) == Names({ { L"en", L"Mei Li" }, { L"zh-Hans", L"\x6885" } }) && hubNames(v[1], { L"zh-Hans" }) == Names({ { L"zh-Hans", L"Sam" } }));
 
