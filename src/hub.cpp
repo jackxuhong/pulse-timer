@@ -5,6 +5,7 @@
 #include <thread>
 #include "http.h"
 #include "json.h"
+#pragma comment(lib, "user32.lib")
 
 using std::string;
 using std::wstring;
