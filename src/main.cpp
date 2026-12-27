@@ -18,10 +18,12 @@
 #include <cmath>
 #include <filesystem>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 #include "audio.h"
 #include "engine.h"
+#include "hub.h"
 #include "i18n.h"
 #include "store.h"
 #include "update.h"
@@ -59,13 +61,13 @@ static float g_alpha = 1, g_scale = 1, g_ox = 0, g_oy = 0;
 
 // ---- app state
 enum Screen { HOME, SETUP, RUN, DONE, PRESETS, SETTINGS, LIFT_SETUP, LIFT, LIFT_SUMMARY, HISTORY, ENTRY, PROGRESS, PROFILES,
-             EXERCISES, EX_EDIT, EQUIPMENT };
+             EXERCISES, EX_EDIT, EQUIPMENT, HUB };
 enum Btn { B_NONE, B_EXIT, B_EXIT_YES, B_NO, B_SETTINGS, B_PRESETS, B_BACK, B_HOME, B_START, B_SAVE, B_DELETE, B_DEL_YES,
            B_PAUSE, B_RESUME, B_SKIP, B_RESTART, B_END, B_LAP, B_ROUND, B_H24, B_H12, B_KG, B_LB, B_SPEECH, B_SPEECH_OFF, B_ADD_WORK, B_ADD_REST,
            B_SETDONE, B_REST_SKIP, B_REST_ADD, B_NEXT_LIFT, B_FINISH, B_ONE_MORE, B_END_SESSION, B_END_YES, B_UPD_YES, B_UPD_NO, B_UPD_CHECK,
            B_REPS_DEC, B_REPS_INC, B_KG_DEC, B_KG_INC, B_HISTORY, B_PROFILE, B_PROFILES, B_PROGRESS, B_ADD_PROF, B_REN_SAVE,
            B_REN_CANCEL, B_DEL_ENTRY, B_DEL_ENTRY_YES, B_DEL_PROF_YES, B_EXERCISES, B_EQUIPMENT,
-           B_PICK_UP, B_PICK_ADD, B_EX_SAVE, B_SECS_DEC, B_SECS_INC, B_DEL_EX_YES,
+           B_PICK_UP, B_PICK_ADD, B_EX_SAVE, B_SECS_DEC, B_SECS_INC, B_DEL_EX_YES, B_HUB, B_HUB_SAVE, B_HUB_OLDER, B_HUB_NEW,
            B_MODE = 100,   // + Mode; + kModes is Strength
            B_FIELD = 200,  // + field * 2 (+1 for up)
            B_LANG = 300, B_COLOR = 340, B_VOL = 360, B_SPOKEN = 370, B_QUICK = 380, B_VOICE = 390,
@@ -74,9 +76,10 @@ enum Btn { B_NONE, B_EXIT, B_EXIT_YES, B_NO, B_SETTINGS, B_PRESETS, B_BACK, B_HO
            B_PROW = 1000, B_PSTART = 3000,  // + preset
            B_PART = 4000, B_PICKEX = 4100, B_EXROW = 4300, B_EXDEL = 4500,  // + body part; + exercise in the list shown
            B_EQUIP = 4700, B_EXKIND = 4720, B_EXPART = 4740,  // + equipment, kind, body part
+           B_HUBROW = 4800,                 // + person on the hub screen
            B_HROW = 5000 };                 // + history entry
 enum Field { F_WARMUP, F_WORK, F_REST, F_ROUNDS, F_SETS, F_SETREST, F_LSETS, F_LREST };
-enum Dialog { D_NONE, D_EXIT, D_DELETE, D_END_SESSION, D_PROFILE, D_DEL_ENTRY, D_DEL_PROFILE, D_DEL_EX };
+enum Dialog { D_NONE, D_EXIT, D_DELETE, D_END_SESSION, D_PROFILE, D_DEL_ENTRY, D_DEL_PROFILE, D_DEL_EX, D_HUB_WHO };
 enum Sound { S_BEEP, S_ROUND, S_BUZZ };
 struct Hit { D2D1_RECT_F r; int id; };
 static std::vector<Hit> g_hits;
@@ -100,7 +103,7 @@ static int g_selStep = -1;  // custom step whose name is being edited
 static std::vector<Plan> g_presets;
 static wstring g_note;      // one line under a screen's buttons: saved, or what's wrong
 // Scrolling lists: each registers its area as it's drawn (beginScroll), and keeps its offset until the screen changes.
-enum { SC_LIST = 1, SC_TOP, SC_PROFILES, SC_PICK, SC_SOFAR };  // scrolling areas; ids only need to differ on a screen
+enum { SC_LIST = 1, SC_TOP, SC_PROFILES, SC_PICK, SC_SOFAR, SC_HUB };  // scrolling areas; ids only need to differ on a screen
 struct ScrollArea { int id; D2D1_RECT_F r; float max; };
 static std::vector<ScrollArea> g_areas;   // drawn this frame
 static std::map<int, float> g_offs;        // offset by area id
@@ -123,11 +126,24 @@ static int g_entry;           // the one being looked at
 static std::vector<wstring> g_exercises;  // with progress to show
 static int g_exercise;
 static std::vector<wstring> g_newNames, g_renameNames;  // typed, one per g_langs
-static std::map<wstring, Names> g_profNames;              // profile id -> its name in each language
+static std::map<wstring, Person> g_people;  // profile id -> its name in each language, and who they are on the hub
 static int g_renameIdx = -1, g_delIdx = -1;  // into g_profiles
 static Screen g_profilesFrom = SETTINGS;    // where Back goes from Profiles
 static bool g_updateIgnored;  // Ignore hides the update offer until the next start, or Check for updates
 static bool g_installed;      // an installed copy, which can update itself
+
+// ---- Pulse Hub: see "talking to the hub" below
+static std::vector<HubPerson> g_hubPeople;    // as last downloaded, since the app started
+static bool g_hubBusy, g_hubTried, g_hubOk;   // asking now; has asked at this address; the last answer was good
+static int g_hubGen;                          // goes up when the address changes, so answers from the old one are dropped
+static long long g_hubNext;                   // nowMs() to ask at
+static long long g_hubSynced;                 // wall-clock ms of the last good download, or 0
+static int g_hubWaiting, g_hubOlder, g_hubRefused;  // workouts of matched people: to send, never sent, not accepted
+static wstring g_hubText;                     // the address being typed
+struct HubRow { wstring id, name, local; };   // a hub person and the profile they are here, if any
+static std::vector<HubRow> g_hubRows;         // as drawn
+static wstring g_hubWho;                      // hub id of the person being matched
+static std::map<wstring, wstring> g_english;  // lang\en.txt
 
 static long long nowMs() { return g_fakeNow >= 0 ? g_fakeNow : (long long)GetTickCount64(); }
 static long long wallMs() {
@@ -409,8 +425,8 @@ static wstring planName(const Plan& p) { return p.key.empty() ? p.name : tr(p.ke
 static wstring kindName(Kind k) { return tr(k == Kind::Warmup ? L"phase.warmup" : k == Kind::Rest ? L"phase.rest" : L"phase.work"); }
 static wstring stepName(const Step& s) { return s.name.empty() ? kindName(s.kind) : s.name; }
 static Names namesOf(const wstring& p) {
-    auto it = g_profNames.find(p);
-    if (it != g_profNames.end()) return it->second;
+    auto it = g_people.find(p);
+    if (it != g_people.end() && !it->second.names.empty()) return it->second.names;
     Names n;  // from before names per language: its id in every one
     for (auto& l : g_langs) n[l.code] = p;
     return n;
@@ -421,6 +437,10 @@ static wstring profileName(const wstring& p) {
     for (auto& l : g_langs) order.push_back(l.code);
     wstring n = nameIn(namesOf(p), langCode(), order);
     return n.empty() ? p : n;
+}
+static wstring hubIdOf(const wstring& p) {  // empty: not matched with anyone on the hub
+    auto it = g_people.find(p);
+    return it == g_people.end() ? L"" : it->second.hub;
 }
 static wstring workoutName(const Plan& p) { return planName(p).empty() ? tr(kModeKey[(int)p.mode]) : planName(p); }
 static wstring entryName(const Entry& e) { return e.strength ? tr(kModeKey[kModes]) : workoutName(e.plan); }
@@ -582,13 +602,14 @@ static void speechTick() {
 }
 
 // ---- text boxes (Win32 EDIT controls over the drawing; the touch keyboard opens when one gets focus)
-enum { E_PLAN = 1, E_STEP, E_EXNAME, E_PROFILE = 10, E_RENAME = 20 };  // E_PROFILE, E_RENAME: + language, up to 10
+enum { E_PLAN = 1, E_STEP, E_EXNAME, E_HUB, E_PROFILE = 10, E_RENAME = 20 };  // E_PROFILE, E_RENAME: + language, up to 10
 enum { T_TICK = 1, T_REFOCUS };  // timers
 struct Edit { HWND h; int id; D2D1_RECT_F r; };
 static std::vector<Edit> g_edits;
 static HFONT g_editFont;
 static HBRUSH g_panelBrush;
 static const D2D1_RECT_F kPlanBox = { 41, TOP + 34, 640, TOP + 98 }, kProfileBox = { 41, TOP + 34, 660, TOP + 98 },
+                         kHubBox = { 41, TOP + 34, 800, TOP + 98 },
                          kSteps = { 680, TOP, W - 27, H - 24 };
 static D2D1_RECT_F stepRow(int i) { return rc(kSteps.left + 16, kSteps.top + 16 + i * 64.f, kSteps.right - 16, kSteps.top + 72 + i * 64.f); }
 static D2D1_RECT_F stepNameBox(int i) { D2D1_RECT_F r = stepRow(i); return rc(r.left + 132, r.top, r.left + 352, r.bottom); }
@@ -1000,11 +1021,20 @@ static void drawPresets() {
     if (g_presets.empty()) text(tr(L"presets.none"), list, 28, MUTE, REG, 1, 1);
 }
 
+// "Connected to the hub · 3 to send"
+static wstring hubStatus() {
+    if (g_set.hub.empty()) return tr(L"hub.off");
+    wstring s = tr(!g_hubTried ? L"hub.connecting" : g_hubOk ? L"hub.ok" : L"hub.bad");
+    if (g_hubWaiting) s += L" · " + tr(L"hub.waiting", { std::to_wstring(g_hubWaiting) });
+    if (g_hubRefused) s += L" · " + tr(L"hub.refused", { std::to_wstring(g_hubRefused) });
+    return s;
+}
 static void drawSettings() {
     float x = barButton(B_BACK, tr(L"btn.back"), W - 27, ST_ACCENT);
     x = barButton(B_EQUIPMENT, tr(L"set.equipment"), x);
     x = barButton(B_EXERCISES, tr(L"set.exercises"), x);
     x = barButton(B_PROFILES, tr(L"set.profiles"), x);
+    x = barButton(B_HUB, tr(L"set.hub"), x);
     title(tr(L"home.settings"), x);
     float y = TOP, rh = 66, cx = 460;  // nine rows fit above the version line
     auto row = [&](const wchar_t* key) { label(tr(key), rc(41, y, cx - 20, y + rh - 12), FG, 28); };
@@ -1053,6 +1083,7 @@ static void drawSettings() {
     }
     wstring ver = tr(L"set.version", { L"" APP_VERSION });
     text(ver, rc(41, H - 56, W - 41, H - 16), 22, MUTE);
+    if (!g_set.hub.empty()) text(hubStatus(), rc(950, H - 56, W - 41, H - 16), 22, g_hubTried && !g_hubOk ? RED : MUTE, REG, 2);
     if (g_installed) {  // a copy run from build\ doesn't update
         Update u = updateState();
         float bx = 41 + textWidth(ver, 22, REG) + 24, bw = textWidth(tr(L"set.checkupdate"), 22, SEMI) + 48;
@@ -1347,6 +1378,7 @@ static void drawEntry() {
     wstring sub = whenText(e.when, true);
     if (e.strength && e.secs) sub += L" · " + clock(e.secs * 1000LL);  // a timer's is shown big below
     if (!e.finished) sub += L" · " + tr(L"history.ended");
+    if (e.hub != Sent::No) sub += L" · " + tr(e.hub == Sent::Yes ? L"hub.entrysent" : e.hub == Sent::Waiting ? L"hub.entrywaiting" : L"hub.entryrefused");
     text(sub, rc(41, TOP, W - 41, TOP + 50), 28, MUTE, SEMI);
     if (e.strength) { liftRows(e.lifts, e.log, TOP + 70, H - 20); return; }
     bigStat(rc(41, TOP + 70, 660, TOP + 320), tr(L"done.time"), clock(e.secs * 1000LL));
@@ -1435,7 +1467,8 @@ static void drawProfiles() {
         text(profileName(g_profiles[i]), rc(r.left + 28, r.top, r.left + 640, r.bottom), 30, g_profiles[i] == g_set.profile ? ACC : FG, SEMI);
         if (isGuest(g_profiles[i])) { text(tr(L"profiles.builtin"), rc(br2 - 416, r.top, br2, r.bottom), 24, MUTE, REG, 2); continue; }
         button(B_PDEL + i, rc(br2 - 200, r.top + 6, br2, r.bottom - 6), tr(L"btn.delete"), ST_GHOST, true, 24);
-        button(B_PREN + i, rc(br2 - 416, r.top + 6, br2 - 216, r.bottom - 6), tr(L"profiles.rename"), ST_GHOST, true, 24);
+        if (!hubIdOf(g_profiles[i]).empty()) text(tr(L"hub.from"), rc(br2 - 516, r.top, br2 - 224, r.bottom), 24, MUTE, REG, 2);  // named there
+        else button(B_PREN + i, rc(br2 - 416, r.top + 6, br2 - 216, r.bottom - 6), tr(L"profiles.rename"), ST_GHOST, true, 24);
     }
     endScroll();
     if (!g_note.empty()) text(g_note, rc(41, H - 64, W - 41, H - 20), 24, WARM, SEMI);
@@ -1516,6 +1549,83 @@ static void drawEquipment() {
     }
 }
 
+// Settings → Pulse Hub: its address, how it's going, and who each of its people is on this tablet.
+static void hubRows() {
+    g_hubRows.clear();
+    for (auto& h : g_hubPeople) {
+        HubRow r = { h.id, nameIn(hubNames(h, { langCode() }), langCode(), {}), L"" };
+        for (auto& [p, who] : g_people) if (who.hub == h.id) r.local = p;
+        g_hubRows.push_back(r);
+    }
+    for (auto& [p, who] : g_people) {  // matched, but not in the list: it isn't here yet, or they've left the hub
+        bool listed = who.hub.empty();
+        for (auto& h : g_hubPeople) listed = listed || h.id == who.hub;
+        if (!listed) g_hubRows.push_back({ who.hub, profileName(p), p });
+    }
+    if (g_hubRows.size() > 150) g_hubRows.resize(150);  // as many as have button ids
+}
+static void drawHub() {
+    float x = barButton(B_BACK, tr(L"btn.back"), W - 27);
+    title(tr(L"set.hub"), x);
+    label(tr(L"hub.address"), rc(41, TOP, 800, TOP + 30));
+    editBox(kHubBox, g_hubText);
+    button(B_HUB_SAVE, rc(816, TOP + 34, 1056, TOP + 98), tr(L"hub.connect"), ST_ACCENT);
+    wstring s = hubStatus();
+    if (g_hubOk && g_hubSynced) {
+        wstring ampm, hm = hoursMins(localTime(g_hubSynced), &ampm);
+        s += L" · " + tr(L"hub.checked", { ampm.empty() ? hm : hm + L" " + ampm });
+    }
+    text(g_note.empty() ? s : g_note, rc(41, TOP + 106, W - 41, TOP + 146), 24, !g_note.empty() ? WARM : g_hubTried && !g_hubOk ? RED : MUTE, SEMI);
+    hubRows();
+    label(tr(L"hub.people"), rc(41, TOP + 160, W - 41, TOP + 190));
+    D2D1_RECT_F list = rc(27, TOP + 200, W - 27, H - 92);
+    if (g_hubRows.empty()) text(tr(g_hubOk ? L"hub.nopeople" : L"hub.notyet"), list, 24, MUTE, REG, 1, 1);
+    float y = list.top - beginScroll(SC_HUB, list, g_hubRows.size() * 76.f - 8);
+    for (size_t i = 0; i < g_hubRows.size(); i++, y += 76) {
+        if (y > list.bottom || y + 68 < list.top) continue;
+        const HubRow& h = g_hubRows[i];
+        bool here = !h.local.empty(), gone = here && g_hubOk;
+        for (auto& p : g_hubPeople) gone = gone && p.id != h.id;
+        D2D1_RECT_F r = rc(list.left, y, list.right, y + 68);
+        fill(r, PANEL, 14);
+        text(h.name, rc(r.left + 28, r.top, r.left + 640, r.bottom), 30, FG, SEMI);
+        text(tr(gone ? L"hub.gone" : here ? L"hub.here" : L"hub.nothere"), rc(r.left + 660, r.top, r.right - 280, r.bottom), 24, gone ? WARM : here ? GREEN : MUTE, REG, 2);
+        button(B_HUBROW + (int)i, rc(r.right - 256, r.top + 6, r.right - 16, r.bottom - 6), tr(here ? L"hub.unmatch" : L"hub.match"), here ? ST_GHOST : ST_NORMAL, true, 24);
+    }
+    endScroll();
+    if (g_hubOlder + g_hubRefused) {
+        text(tr(L"hub.older"), rc(41, H - 80, W - 460, H - 20), 24, MUTE);
+        button(B_HUB_OLDER, rc(W - 440, H - 80, W - 27, H - 20), trn(L"hub.sendolder", g_hubOlder + g_hubRefused), ST_NORMAL, true, 24);
+    }
+}
+// Who a hub person is on this tablet: one of the profiles not matched yet (g_profiles, then), or someone new.
+static void drawHubWho() {
+    modalShade();
+    D2D1_RECT_F d = rc(W / 2 - 440, 130, W / 2 + 440, 640);
+    fill(d, PANEL, 16);
+    outline(d, LINE, 16, 2);
+    Names n;
+    std::vector<wstring> called;  // in every language, to find the one with the same name
+    for (auto& h : g_hubPeople) {
+        if (h.id != g_hubWho) continue;
+        n = hubNames(h, { langCode() });
+        called.push_back(lower(h.name));
+        for (auto& [code, s] : h.names) called.push_back(lower(s));
+    }
+    wstring who = nameIn(n, langCode(), {});
+    text(tr(L"hub.who", { who }), rc(d.left + 40, d.top + 26, d.right - 40, d.top + 82), 36, FG, SEMI);
+    para(tr(L"hub.whobody"), rc(d.left + 40, d.top + 90, d.right - 40, d.top + 156), 24, MUTE);
+    std::vector<wstring> names;
+    int lit = -1;
+    for (auto& p : g_profiles) {
+        for (auto& [code, s] : namesOf(p)) if (std::find(called.begin(), called.end(), lower(s)) != called.end()) lit = (int)names.size();
+        names.push_back(profileName(p));
+    }
+    chipFlow(B_PROF, names, lit, d.left + 40, d.top + 176, d.right - 40, d.bottom - 130, SC_PROFILES);
+    button(B_HUB_NEW, rc(d.left + 40, d.bottom - 116, d.left + 430, d.bottom - 36), tr(L"hub.new"), ST_NORMAL);
+    button(B_NO, rc(d.right - 330, d.bottom - 116, d.right - 40, d.bottom - 36), tr(L"btn.cancel"), ST_NORMAL);
+}
+
 static void layout(float w, float h) {
     // shortcut: non-16:9 screens get plain bars; add a second layout if a 4:3 screen ever matters
     g_scale = std::min(w / W, h / H);
@@ -1546,12 +1656,15 @@ static void draw(float w, float h) {
     case EXERCISES: drawExercises(); break;
     case EX_EDIT: drawExEdit(); break;
     case EQUIPMENT: drawEquipment(); break;
+    case HUB: drawHub(); break;
     }
     if (g_dialog == D_EXIT) dialog(tr(L"dlg.exit"), tr(L"dlg.exitbody"), B_EXIT_YES, tr(L"btn.exit"), ST_DANGER);
     if (g_dialog == D_PROFILE) drawProfilePicker();
-    if (g_dialog == D_DEL_ENTRY) dialog(tr(L"dlg.delentry"), tr(L"dlg.delentrybody"), B_DEL_ENTRY_YES, tr(L"btn.delete"), ST_DANGER);
+    if (g_dialog == D_HUB_WHO) drawHubWho();
+    if (g_dialog == D_DEL_ENTRY)
+        dialog(tr(L"dlg.delentry"), tr(g_entry >= 0 && g_entry < (int)g_hist.size() && g_hist[g_entry].hub == Sent::Yes ? L"dlg.delentryhub" : L"dlg.delentrybody"), B_DEL_ENTRY_YES, tr(L"btn.delete"), ST_DANGER);
     if (g_dialog == D_DEL_PROFILE && g_delIdx >= 0 && g_delIdx < (int)g_profiles.size())
-        dialog(tr(L"dlg.delete", { profileName(g_profiles[g_delIdx]) }), tr(L"dlg.delprofilebody"), B_DEL_PROF_YES, tr(L"btn.delete"), ST_DANGER);
+        dialog(tr(L"dlg.delete", { profileName(g_profiles[g_delIdx]) }), tr(hubIdOf(g_profiles[g_delIdx]).empty() ? L"dlg.delprofilebody" : L"dlg.delprofilehub"), B_DEL_PROF_YES, tr(L"btn.delete"), ST_DANGER);
     if (g_dialog == D_DEL_EX && g_delIdx >= 0 && g_delIdx < (int)g_exList.size())
         dialog(tr(L"dlg.delete", { exName(g_exList[g_delIdx]) }), tr(L"dlg.delexbody"), B_DEL_EX_YES, tr(L"btn.delete"), ST_DANGER);
     if (g_dialog == D_DELETE) dialog(tr(L"dlg.delete", { planName(g_plan) }), tr(L"dlg.deletebody"), B_DEL_YES, tr(L"btn.delete"), ST_DANGER);
@@ -1593,6 +1706,91 @@ static void startWorkout(const Plan& p) {
     saveRun();
     setScreen(RUN);
 }
+// ---- talking to the hub: one request at a time, on a thread (hubAsk); its answer comes back as WM_HUB, so only this
+// thread touches the files. Nothing is asked during a workout. First the people, which also shows it's really the hub,
+// then the waiting workouts, oldest first. Every 10 minutes; after a workout; and a minute after anything goes wrong.
+static const UINT WM_HUB = WM_APP + 1;
+// Counts the matched people's workouts, and finds the oldest one waiting (when = 0 if none).
+// shortcut: reads their whole history after each one sent; keep it in memory if sending years of it is ever too slow
+static void hubScan(wstring* profile, Entry* oldest) {
+    g_hubWaiting = g_hubOlder = g_hubRefused = 0;
+    for (auto& [p, who] : g_people) {
+        if (who.hub.empty()) continue;
+        for (auto& e : loadHistory(p)) {
+            if (e.hub == Sent::Waiting) { g_hubWaiting++; if (!oldest->when || e.when < oldest->when) { *oldest = e; *profile = p; } }
+            g_hubOlder += e.hub == Sent::No;
+            g_hubRefused += e.hub == Sent::Refused;
+        }
+    }
+}
+static void hubCount() { wstring p; Entry e; hubScan(&p, &e); }
+static bool training() { return g_screen == RUN || g_run.kind == Running::STRENGTH; }
+static void hubTick() {
+    if (g_hubBusy || g_set.hub.empty() || training() || nowMs() < g_hubNext) return;
+    g_hubBusy = true;
+    hubAsk(g_hwnd, WM_HUB, g_hubGen, g_set.hub);
+}
+static void hubAnswer(const HubReply& r) {
+    g_hubBusy = false;
+    if (r.gen != g_hubGen) { g_hubNext = 0; return; }  // from the address before
+    g_hubTried = true;
+    g_hubOk = false;
+    g_hubNext = nowMs() + 60000;
+    if (!r.when) {
+        std::vector<HubPerson> v;
+        if (r.status != 200 || !parseHubPeople(r.body, &v)) return;
+        g_hubPeople = v;
+        g_hubSynced = wallMs();
+        std::vector<wstring> langs;
+        for (auto& l : g_langs) langs.push_back(l.code);
+        bool changed = false;
+        for (auto& h : g_hubPeople)  // matched people are called what the hub calls them
+            for (auto& [p, who] : g_people)
+                if (who.hub == h.id && who.names != hubNames(h, langs)) { who.names = hubNames(h, langs); changed = true; }
+        if (changed) savePeople(g_people);
+    } else {
+        bool sent = r.status == 200 || r.status == 201 || r.status == 202 || r.status == 204 || r.status == 409;  // 409: it has it already
+        if (!sent && r.status != 400 && r.status != 422) return;  // try again later
+        if (!setSent(r.profile, r.when, sent ? Sent::Yes : Sent::Refused)) return;
+    }
+    g_hubOk = true;
+    g_hubNext = nowMs() + 600000;
+    wstring p;
+    Entry e;
+    hubScan(&p, &e);
+    if (!e.when) return;
+    if (training()) { g_hubNext = 0; return; }  // the rest once it's over
+    HubRecord h;
+    h.personId = hubIdOf(p);
+    h.personName = profileName(p);
+    h.device = g_set.device;
+    h.version = L"" APP_VERSION;
+    h.program = workoutName(e.plan);
+    h.lb = g_set.lb;
+    h.deviceTime = wallMs();
+    h.english = g_english;
+    g_hubBusy = true;
+    hubAsk(g_hwnd, WM_HUB, g_hubGen, g_set.hub, hubRecord(e, h), p, e.when);
+}
+// Matches a hub person with profile `p`, or with a new one if it's empty.
+static void hubMatch(wstring p) {
+    std::vector<wstring> langs;
+    for (auto& l : g_langs) langs.push_back(l.code);
+    bool ok = false;
+    for (auto& h : g_hubPeople) {
+        if (h.id != g_hubWho) continue;
+        auto was = g_people;
+        if (p.empty() && !addProfile(p = freeProfile(h.name))) break;
+        g_people[p] = { hubNames(h, langs), h.id };
+        ok = savePeople(g_people);
+        if (!ok) g_people = was;
+        break;
+    }
+    g_hubNext = 0;
+    setScreen(HUB);
+    if (!ok) g_note = tr(L"history.saveerr");
+}
+
 // Puts the timer workout in its profile's history. A quick rest isn't a workout, and one ended in its first 30 s was
 // probably started by mistake.
 static void recordWorkout(bool finished) {
@@ -1606,6 +1804,7 @@ static void recordWorkout(bool finished) {
     e.plan = g_run.plan;
     e.rounds = g_run.plan.mode == Mode::Amrap ? g_run.amrapRounds : roundsDone(t.steps, t.idx);
     e.laps = g_run.laps;
+    if (!hubIdOf(g_run.session.profile).empty()) { e.hub = Sent::Waiting; g_hubNext = 0; }
     g_saved = saveEntry(g_run.session.profile, e);
 }
 // Puts the strength session in the history, again each time an exercise is done, so it grows as the session goes on.
@@ -1618,6 +1817,7 @@ static void recordSession() {
     e.strength = true;
     e.lifts = se.lifts;
     e.log = se.log;
+    if (!hubIdOf(se.profile).empty()) { e.hub = Sent::Waiting; g_hubNext = 0; }  // hubTick() waits for the session's end
     g_saved = saveEntry(se.profile, e);
 }
 static void startRest(int secs) {  // a strength rest
@@ -1695,6 +1895,10 @@ static void setScreen(Screen s) {
         std::reverse(g_hist.begin(), g_hist.end());
         g_exercises = recentKnown(g_set.profile, 40);
         g_exercise = 0;
+    }
+    if (s == HUB) {
+        hubCount();
+        addEdit(E_HUB, kHubBox, g_hubText = g_set.hub, 100);
     }
     if (s == EX_EDIT) addEdit(E_EXNAME, kProfileBox, g_exEdit.name, 40);
     if (s == PROFILES) {
@@ -1840,6 +2044,23 @@ static void onButton(int id) {
     long long now = nowMs();
     Timer& t = g_run.timer;
     if (id >= B_HROW) { if (id - B_HROW < (int)g_hist.size()) { g_entry = id - B_HROW; setScreen(ENTRY); } return; }
+    if (id >= B_HUBROW) {
+        if (id - B_HUBROW >= (int)g_hubRows.size()) return;
+        HubRow h = g_hubRows[id - B_HUBROW];
+        if (!h.local.empty()) {
+            g_people[h.local].hub.clear();
+            if (savePeople(g_people)) { hubCount(); return; }
+            g_people[h.local].hub = h.id;
+            g_note = tr(L"history.saveerr");
+            return;
+        }
+        g_hubWho = h.id;
+        g_profiles.clear();
+        for (auto& p : listProfiles()) if (!isGuest(p) && hubIdOf(p).empty()) g_profiles.push_back(p);
+        dropEdits();
+        g_dialog = D_HUB_WHO;
+        return;
+    }
     if (id >= B_EXPART) { g_exEdit.part = id - B_EXPART; return; }
     if (id >= B_EXKIND) { g_exEdit.kind = (ExKind)(id - B_EXKIND); return; }
     if (id >= B_EQUIP) { g_set.equipMissing ^= 1u << (id - B_EQUIP); saveSettings(g_set); return; }
@@ -1880,6 +2101,7 @@ static void onButton(int id) {
     if (id >= B_RECENT) { if (id - B_RECENT < (int)g_recent.size()) pickExercise(g_recent[id - B_RECENT]); return; }
     if (id >= B_PROF) {  // who's training, from home's picker
         if (id - B_PROF >= (int)g_profiles.size()) return;
+        if (g_dialog == D_HUB_WHO) { hubMatch(g_profiles[id - B_PROF]); return; }  // or who a hub person is
         pickProfile(g_profiles[id - B_PROF]);
         g_dialog = D_NONE;
         return;
@@ -1953,10 +2175,30 @@ static void onButton(int id) {
     case B_EXIT: g_dialog = D_EXIT; dropEdits(); return;
     case B_NO:
         g_dialog = D_NONE;
-        if (g_screen == PROFILES) setScreen(PROFILES);  // the dialog took the text boxes away
+        if (g_screen == PROFILES || g_screen == HUB) setScreen(g_screen);  // the dialog took the text boxes away
         return;
     case B_EXERCISES: g_manPart = P_CHEST; setScreen(EXERCISES); return;
     case B_EQUIPMENT: setScreen(EQUIPMENT); return;
+    case B_HUB: setScreen(HUB); return;
+    case B_HUB_NEW: hubMatch(L""); return;
+    case B_HUB_SAVE: {
+        wstring a = hubAddress(g_hubText);
+        if (a.empty() && !trimmed(g_hubText).empty()) { g_note = tr(L"hub.badaddress"); return; }
+        if (a != g_set.hub) { g_hubPeople.clear(); g_hubSynced = 0; }
+        g_set.hub = a;
+        g_hubGen++;
+        g_hubTried = g_hubOk = false;
+        g_hubNext = 0;
+        bool saved = saveSettings(g_set);
+        setScreen(HUB);
+        if (!saved) g_note = tr(L"history.saveerr");
+        return;
+    }
+    case B_HUB_OLDER:
+        for (auto& [p, who] : g_people) if (!who.hub.empty() && !sendOlder(p)) g_note = tr(L"history.saveerr");
+        hubCount();
+        g_hubNext = 0;
+        return;
     case B_PICK_UP: g_pickLevel = 0; return;
     case B_PICK_ADD: {  // in the body part being looked at, if any
         Exercise e;
@@ -1984,8 +2226,8 @@ static void onButton(int id) {
         Names n;
         wstring p = checkNames(g_newNames, L"", &n);
         if (p.empty()) return;
-        g_profNames[p] = n;
-        if (!addProfile(p) || !saveProfileNames(g_profNames)) g_note = tr(L"history.saveerr");
+        g_people[p] = { n, L"" };
+        if (!addProfile(p) || !savePeople(g_people)) g_note = tr(L"history.saveerr");
         else {
             g_profiles = listProfiles();
             for (size_t i = 0; i < g_langs.size(); i++) setEditText(E_PROFILE + (int)i, L"");
@@ -2000,9 +2242,10 @@ static void onButton(int id) {
         if (to.empty()) return;
         if (from != to && !renameProfile(from, to)) { g_note = tr(L"history.saveerr"); return; }
         if (g_set.profile == from) pickProfile(to);
-        g_profNames.erase(from);
-        g_profNames[to] = n;
-        bool saved = saveProfileNames(g_profNames);
+        wstring hub = hubIdOf(from);
+        g_people.erase(from);
+        g_people[to] = { n, hub };
+        bool saved = savePeople(g_people);
         setScreen(PROFILES);
         if (!saved) g_note = tr(L"history.saveerr");
         return;
@@ -2013,7 +2256,7 @@ static void onButton(int id) {
             wstring p = g_profiles[g_delIdx];
             if (!deleteProfile(p)) { setScreen(PROFILES); g_note = tr(L"history.saveerr"); return; }
             if (g_set.profile == p) pickProfile(kGuest);
-            if (g_profNames.erase(p)) saveProfileNames(g_profNames);  // left behind if it fails, unseen until a profile has its id
+            if (g_people.erase(p)) savePeople(g_people);  // left behind if it fails, unseen until a profile has its id
         }
         setScreen(PROFILES);
         return;
@@ -2034,7 +2277,7 @@ static void onButton(int id) {
         else if (g_screen == ENTRY || g_screen == PROGRESS) setScreen(HISTORY);
         else if (g_screen == PROFILES) setScreen(g_profilesFrom);
         else if (g_screen == EX_EDIT) setScreen(g_exFrom);
-        else if (g_screen == EXERCISES || g_screen == EQUIPMENT) setScreen(SETTINGS);
+        else if (g_screen == EXERCISES || g_screen == EQUIPMENT || g_screen == HUB) setScreen(SETTINGS);
         else setScreen(HOME);
         return;
     case B_HOME: g_run.kind = Running::NONE; setScreen(HOME); return;
@@ -2113,6 +2356,7 @@ static void onEditChange(int id, const wstring& s) {
     else if (id >= E_RENAME && id - E_RENAME < (int)g_renameNames.size()) g_renameNames[id - E_RENAME] = s;
     else if (id >= E_PROFILE && id - E_PROFILE < (int)g_newNames.size()) g_newNames[id - E_PROFILE] = s;
     else if (id == E_EXNAME) g_exEdit.name = s;
+    else if (id == E_HUB) g_hubText = s;
 }
 
 // ---- window
@@ -2153,9 +2397,16 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         timerTick();
         speechTick();
+        hubTick();
         bool live = g_screen == RUN || (g_screen == LIFT && g_run.session.resting);
         if (live || ++ticks % 10 == 0) InvalidateRect(hwnd, nullptr, FALSE);  // the clock screens only change once a second
         if (updateState() == Update::Installing) PostQuitMessage(0);  // install.cmd /update is waiting for us to go
+        return 0;
+    }
+    case WM_HUB: {
+        std::unique_ptr<HubReply> r((HubReply*)lp);
+        hubAnswer(*r);
+        InvalidateRect(hwnd, nullptr, FALSE);
         return 0;
     }
     case WM_POINTERDOWN:
@@ -2202,8 +2453,8 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_COMMAND:
         if (HIWORD(wp) == EN_SETFOCUS) { g_typing = (HWND)lp; showTouchKeyboard(); SetTimer(hwnd, T_REFOCUS, 500, nullptr); }
         if (HIWORD(wp) == EN_CHANGE) {
-            wchar_t b[64] = {};
-            GetWindowTextW((HWND)lp, b, 64);
+            wchar_t b[128] = {};
+            GetWindowTextW((HWND)lp, b, 128);
             onEditChange(LOWORD(wp), b);
             InvalidateRect(hwnd, nullptr, FALSE);
         }
@@ -2361,10 +2612,22 @@ static int shot(const wstring& name, const wchar_t* file) {
     else if (name == L"profiles") { seedHistory(); setScreen(PROFILES); }
     else if (name == L"profiles-rename") {  // Mei has a Chinese name, and Sam is being renamed
         seedHistory();
-        g_profNames[L"Mei"] = { { L"en", L"Mei" }, { L"zh-Hans", L"梅" } };
+        g_people[L"Mei"].names = { { L"en", L"Mei" }, { L"zh-Hans", L"梅" } };
         setScreen(PROFILES);
         g_newNames.back() = L"小明";
         onButton(B_PREN + 1);
+    }
+    else if (name == L"hub" || name == L"hub-who") {  // Sam is matched and Mei isn't; Ana isn't on this tablet
+        seedHistory();
+        g_people[L"Sam"].hub = L"1";
+        setSent(L"Sam", loadHistory(L"Sam").back().when, Sent::Waiting);
+        g_hubPeople = { { L"1", L"Sam", {} }, { L"2", L"Mei", { { L"zh", L"梅" } } }, { L"3", L"Ana", {} } };
+        g_set.hub = L"http://your-hub:8080";
+        g_hubTried = g_hubOk = true;
+        g_hubSynced = g_fakeWall;
+        setScreen(HUB);
+        hubRows();
+        if (name == L"hub-who") onButton(B_HUBROW + 1);
     }
     else if (name == L"long-profiles") { seedLong(); setScreen(PROFILES); g_offs[SC_PROFILES] = 300; }
     else if (name == L"long-picker") { seedLong(); setScreen(HOME); g_profiles = listProfiles(); g_dialog = D_PROFILE; }
@@ -2431,7 +2694,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     storeInit(data);
     loadFonts();
     g_langs = langList(g_langDir);
-    g_profNames = loadProfileNames();
+    g_people = loadPeople();
+    g_english = langStrings(g_langDir, L"en");
     {   // history from before exercises had ids gets them, matched by name in every language
         std::map<wstring, wstring> names;
         for (auto& l : g_langs)
@@ -2487,6 +2751,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
             setScreen(LIFT);
         }
     }
+    hubCount();
     SetTimer(g_hwnd, T_TICK, 100, nullptr);
     MSG m;
     while (GetMessageW(&m, nullptr, 0, 0)) { TranslateMessage(&m); DispatchMessageW(&m); }

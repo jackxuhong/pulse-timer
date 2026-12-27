@@ -1,14 +1,13 @@
 // Auto-update over HTTPS from the repo's GitHub Releases (see update.h).
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
-#include <winhttp.h>
 #include <bcrypt.h>
 #include <atomic>
 #include <mutex>
 #include <thread>
+#include "http.h"
 #include "update.h"
 #include "version.h"
-#pragma comment(lib, "winhttp.lib")
 #pragma comment(lib, "bcrypt.lib")
 
 using std::string;
@@ -20,45 +19,9 @@ static std::mutex g_m;  // guards g_rel and g_err
 static Release g_rel;
 static wstring g_err;
 
-static wstring wide(const string& s) {
-    wstring w(MultiByteToWideChar(CP_UTF8, 0, s.c_str(), (int)s.size(), nullptr, 0), L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, s.c_str(), (int)s.size(), &w[0], (int)w.size());
-    return w;
-}
-
-// GETs an https URL into *body; true on 200. WinHTTP follows GitHub's redirect from a download link to its file server.
+// GETs an https URL into *body; true on 200. GitHub redirects a download link to its file server.
 static bool get(const wstring& url, const wchar_t* headers, string* body) {
-    wchar_t host[256], path[4096];
-    URL_COMPONENTS u = { sizeof u };
-    u.lpszHostName = host;
-    u.dwHostNameLength = 256;
-    u.lpszUrlPath = path;  // with the query string, since lpszExtraInfo isn't asked for
-    u.dwUrlPathLength = 4096;
-    if (!WinHttpCrackUrl(url.c_str(), 0, 0, &u) || u.nScheme != INTERNET_SCHEME_HTTPS) return false;
-    bool ok = false;
-    HINTERNET s = WinHttpOpen(L"PulseTimer", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-    HINTERNET c = nullptr, r = nullptr;
-    if (s) {
-        DWORD tls = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2;  // GitHub needs TLS 1.2; ask for it rather than rely on 8.1's defaults
-        WinHttpSetOption(s, WINHTTP_OPTION_SECURE_PROTOCOLS, &tls, sizeof tls);
-        WinHttpSetTimeouts(s, 10000, 10000, 15000, 30000);
-        c = WinHttpConnect(s, host, u.nPort, 0);
-    }
-    if (c) r = WinHttpOpenRequest(c, L"GET", path, nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
-    DWORD status = 0, len = sizeof status;
-    if (r && WinHttpSendRequest(r, headers, (DWORD)-1L, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) && WinHttpReceiveResponse(r, nullptr) &&
-        WinHttpQueryHeaders(r, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status, &len, WINHTTP_NO_HEADER_INDEX) &&
-        status == 200) {
-        body->clear();
-        char buf[16384];
-        DWORD n;
-        while ((ok = WinHttpReadData(r, buf, sizeof buf, &n) != FALSE) && n && body->size() < 50000000) body->append(buf, n);
-        ok = ok && body->size() < 50000000;
-    }
-    if (r) WinHttpCloseHandle(r);
-    if (c) WinHttpCloseHandle(c);
-    if (s) WinHttpCloseHandle(s);
-    return ok;
+    return url.compare(0, 8, L"https://") == 0 && httpRequest(L"GET", url, headers, "", true, body) == 200;
 }
 
 static string sha256(const string& d) {
@@ -105,7 +68,7 @@ bool updateCheck(const wstring& exeDir, bool quiet) {
 }
 
 Update updateState() { return g_state; }
-wstring updateVersion() { std::lock_guard<std::mutex> l(g_m); return wide(g_rel.version); }
+wstring updateVersion() { std::lock_guard<std::mutex> l(g_m); return fromUtf8(g_rel.version); }
 wstring updateError() { std::lock_guard<std::mutex> l(g_m); return g_err; }
 
 void updateInstall() {
@@ -117,7 +80,7 @@ void updateInstall() {
         { std::lock_guard<std::mutex> l(g_m); r = g_rel; }
         auto fail = [](const wchar_t* why) { std::lock_guard<std::mutex> l(g_m); g_err = why; g_state = Update::Failed; };
         string zip;
-        if (!get(wide(r.url), WINHTTP_NO_ADDITIONAL_HEADERS, &zip)) return fail(L"update.err.download");
+        if (!get(fromUtf8(r.url), L"", &zip)) return fail(L"update.err.download");
         if (sha256(zip) != r.sha256) return fail(L"update.err.damaged");
         wchar_t tmp[MAX_PATH];
         GetTempPathW(MAX_PATH, tmp);

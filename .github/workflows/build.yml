@@ -31,7 +31,8 @@ jobs:
           New-Item -ItemType Directory -Force shots | Out-Null
           $names = 'home','setup-tabata','setup-custom','run-warmup','run-tabata','run-rest','run-amrap','run-stopwatch','run-custom',
             'done','presets','settings','lift-setup','lift-parts','lift-legs','lift','lift-rest','lift-done','lift-summary','exit','picker',
-            'history','entry','entry-strength','progress','profiles','exercises','ex-edit','equipment'
+            'history','entry','entry-strength','progress','profiles','exercises','ex-edit','equipment',
+            'hub','hub-who'
           foreach ($lang in 'en','zh-Hans') { foreach ($n in $names) {
             $data = Join-Path $env:RUNNER_TEMP "shot-$lang-$n"
             $p = Start-Process build\pulsetimer.exe -ArgumentList '--data',$data,'--lang',$lang,'--shot',$n,"shots\$n-$lang.png" -PassThru -Wait
@@ -68,6 +69,19 @@ jobs:
           Add-Content (Join-Path $new 'History\Sam.txt') "when=1764525600000`nsecs=60`n"
           Install   # an upgrade must keep this app's data, not copy GymClock's again
           if ((Get-Content -Raw (Join-Path $new 'History\Sam.txt')) -notmatch 'when=1764525600000') { throw 'an upgrade lost data' }
+
+      # The real app against the real hub: two people's workouts from before and after the hub was set up, with the hub
+      # down at first. Postgres and Node come with the runner; its database is thrown away with it.
+      - uses: actions/checkout@v5
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        with:
+          repository: jackxuhong/pulse-hub
+          path: hub
+
+      - name: Send workouts to Pulse Hub
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        shell: pwsh
+        run: .\installer\test-hub.ps1
 
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && !startsWith(github.ref, 'refs/tags/') }}

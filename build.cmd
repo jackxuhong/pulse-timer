@@ -19,9 +19,9 @@ if "%PA%"=="" (echo VERSION must look like 1.2.3& exit /b 1)
 )
 rc /nologo /I build /fo build\version.res src\version.rc || exit /b 1
 set CL=/nologo /utf-8 /std:c++17 /EHsc /O2 /MT /W4 /D_WIN32_WINNT=0x0603 /DNOMINMAX /D_CRT_SECURE_NO_WARNINGS /DUNICODE /D_UNICODE /Fobuild\
-cl src\selftest.cpp src\i18n.cpp src\store.cpp /Fe:build\selftest.exe || exit /b 1
+cl src\selftest.cpp src\i18n.cpp src\store.cpp src\hub.cpp src\http.cpp /Fe:build\selftest.exe || exit /b 1
 build\selftest.exe || exit /b 1
-cl /I build src\main.cpp src\i18n.cpp src\store.cpp src\update.cpp build\version.res /Fe:build\pulsetimer.exe /link /SUBSYSTEM:WINDOWS,6.03 || exit /b 1
+cl /I build src\main.cpp src\i18n.cpp src\store.cpp src\update.cpp src\hub.cpp src\http.cpp build\version.res /Fe:build\pulsetimer.exe /link /SUBSYSTEM:WINDOWS,6.03 || exit /b 1
 xcopy /y /q /i lang build\lang >nul || exit /b 1
 copy /y console-setup.cmd build >nul
 rem Noto Sans SC (SIL Open Font License), because the tablet may not have a complete Chinese font. Downloaded once.

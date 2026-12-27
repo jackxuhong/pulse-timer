@@ -86,6 +86,8 @@ Settings loadSettings() {
         else if (k.compare(0, 6, L"voice.") == 0) s.voice[k.substr(6)] = v;
         else if (k == L"profile") s.profile = v;
         else if (k == L"equip_missing") s.equipMissing = (unsigned)_wtoi64(v.c_str());
+        else if (k == L"hub") s.hub = v;
+        else if (k == L"device" && !v.empty() && v.size() <= 40 && v.find_first_not_of(L"abcdefghijklmnopqrstuvwxyz0123456789-_") == wstring::npos) s.device = v;
     }
     return s;
 }
@@ -93,13 +95,15 @@ bool saveSettings(const Settings& s) {
     wstring t = kv(L"lang", s.lang) + kv(L"digit", s.digit) + kv(L"h24", s.h24) + kv(L"lb", s.lb) + kv(L"vol_beep", s.volBeep) +
                 kv(L"vol_round", s.volRound) + kv(L"vol_buzz", s.volBuzz) + kv(L"vol_voice", s.volVoice) +
                 kv(L"spoken_beep", s.spoken[0]) + kv(L"spoken_round", s.spoken[1]) + kv(L"spoken_buzz", s.spoken[2]) +
-                kv(L"speech", s.speech) + kv(L"profile", s.profile) + kv(L"equip_missing", (long long)s.equipMissing);
+                kv(L"speech", s.speech) + kv(L"profile", s.profile) + kv(L"equip_missing", (long long)s.equipMissing) +
+                kv(L"hub", s.hub) + kv(L"device", s.device);
     for (auto& [code, name] : s.voice) t += kv((L"voice." + code).c_str(), name);
     return writeText(at(L"settings.txt"), t);
 }
 
 // ---- plans
 static const wchar_t* kModeId[kModes] = { L"stopwatch", L"countdown", L"amrap", L"emom", L"tabata", L"custom", L"rest" };
+const wchar_t* modeId(Mode m) { return kModeId[(int)m]; }
 static const wchar_t* kKindId[3] = { L"warmup", L"work", L"rest" };
 static wstring planText(const Plan& p) {
     wstring s = kv(L"name", p.name) + kv(L"key", p.key) + kv(L"mode", kModeId[(int)p.mode]) + kv(L"warmup", p.warmup) +
@@ -296,25 +300,39 @@ bool deleteProfile(const wstring& n) {
     if (isGuest(n)) return false;
     return DeleteFileW(histPath(n).c_str()) || GetLastError() == ERROR_FILE_NOT_FOUND;
 }
-// profiles.txt: a block per profile, "profile=<id>" then "name.<language code>=<name>" lines
-std::map<wstring, Names> loadProfileNames() {
-    std::map<wstring, Names> m;
+// profiles.txt: a block per profile, "profile=<id>", "hub=<their id there>" if they're on it, then
+// "name.<language code>=<name>" lines
+std::map<wstring, Person> loadPeople() {
+    std::map<wstring, Person> m;
     wstring id;
     for (auto& [k, v] : readPairs(at(L"profiles.txt"))) {
         if (k.empty()) id.clear();
         else if (k == L"profile") { id = v; m[id]; }
-        else if (!id.empty() && k.compare(0, 5, L"name.") == 0 && !v.empty()) m[id][k.substr(5)] = v;
+        else if (!id.empty() && k.compare(0, 5, L"name.") == 0 && !v.empty()) m[id].names[k.substr(5)] = v;
+        else if (k == L"hub" && !id.empty() && !isGuest(id) && v.find_first_not_of(L"0123456789") == wstring::npos) m[id].hub = v;
     }
     return m;
 }
-bool saveProfileNames(const std::map<wstring, Names>& m) {
+bool savePeople(const std::map<wstring, Person>& m) {
     wstring s;
-    for (auto& [id, names] : m) {
+    for (auto& [id, p] : m) {
         s += kv(L"profile", id);
-        for (auto& [code, n] : names) if (!n.empty()) s += L"name." + code + L"=" + n + L"\n";
+        if (!p.hub.empty()) s += kv(L"hub", p.hub);
+        for (auto& [code, n] : p.names) if (!n.empty()) s += L"name." + code + L"=" + n + L"\n";
         s += L"\n";
     }
     return writeText(at(L"profiles.txt"), s);
+}
+wstring freeProfile(const wstring& name) {
+    wstring s = name.substr(0, 20);  // leaves room for a number
+    if (!s.empty() && s.back() >= 0xD800 && s.back() < 0xDC00) s.pop_back();  // half a character
+    for (auto& c : s) if (c < 32 || wcschr(L"\\/:*?\"<>|", c)) c = L' ';
+    s.erase(0, s.find_first_not_of(L' '));
+    s.erase(s.find_last_not_of(L" .") + 1);
+    if (!validProfile(s)) s = L"Person";
+    wstring id = s;
+    for (int n = 2; hasProfile(id); n++) id = s + L" " + std::to_wstring(n);
+    return id;
 }
 wstring nameIn(const Names& n, const wstring& lang, const std::vector<wstring>& order) {
     auto has = [&](const wstring& c) { auto it = n.find(c); return it != n.end() && !it->second.empty(); };
@@ -324,12 +342,14 @@ wstring nameIn(const Names& n, const wstring& lang, const std::vector<wstring>& 
 }
 
 // ---- history: History\<profile>.txt, a block of key=value lines per workout, oldest first
+static const wchar_t* kSentId[4] = { L"", L"waiting", L"sent", L"refused" };
 static wstring entryText(const Entry& e) {
     wstring s = kv(L"when", e.when) + kv(L"secs", e.secs) + kv(L"finished", e.finished) + kv(L"kind", e.strength ? L"strength" : L"workout");
     if (!e.strength) {
         s += planText(e.plan) + kv(L"rounds_done", e.rounds);
         for (long long l : e.laps) s += kv(L"lap", l);
     }
+    if (e.hub != Sent::No) s += kv(L"hub", kSentId[(int)e.hub]);
     return s + liftsText(e.lifts, e.log) + L"\n";
 }
 std::vector<Entry> loadHistory(const wstring& profile) {
@@ -345,6 +365,7 @@ std::vector<Entry> loadHistory(const wstring& profile) {
         else if (k == L"secs") e.secs = std::max(0, num(val));
         else if (k == L"finished") e.finished = num(val) != 0;
         else if (k == L"kind") e.strength = val == L"strength";
+        else if (k == L"hub") { for (int i = 1; i < 4; i++) if (val == kSentId[i]) e.hub = (Sent)i; }
         else if (k == L"rounds_done") e.rounds = std::max(0, num(val));
         else if (k == L"lap") e.laps.push_back(_wtoi64(val.c_str()));
         else if (!liftKey(e.lifts, e.log, k, val)) planKey(e.plan, k, val);
@@ -369,6 +390,17 @@ bool deleteEntry(const wstring& profile, long long when) {
     auto v = loadHistory(profile);
     v.erase(std::remove_if(v.begin(), v.end(), [&](const Entry& x) { return x.when == when; }), v.end());
     return saveHistory(profile, v);
+}
+bool setSent(const wstring& profile, long long when, Sent s) {
+    auto v = loadHistory(profile);
+    for (auto& e : v) if (e.when == when) { e.hub = s; return saveHistory(profile, v); }
+    return true;  // and don't write: the profile may be gone too
+}
+bool sendOlder(const wstring& profile) {
+    auto v = loadHistory(profile);
+    bool any = false;
+    for (auto& e : v) if (e.hub == Sent::No || e.hub == Sent::Refused) { e.hub = Sent::Waiting; any = true; }
+    return !any || saveHistory(profile, v);
 }
 std::vector<wstring> recentExercises(const wstring& profile, size_t max) {
     std::vector<wstring> out;
