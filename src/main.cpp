@@ -1083,14 +1083,15 @@ static void drawSettings() {
     }
     wstring ver = tr(L"set.version", { L"" APP_VERSION });
     text(ver, rc(41, H - 56, W - 41, H - 16), 22, MUTE);
-    if (!g_set.hub.empty()) text(hubStatus(), rc(950, H - 56, W - 41, H - 16), 22, g_hubTried && !g_hubOk ? RED : MUTE, REG, 2);
+    const wchar_t* k = nullptr;  // how a check for updates went
     if (g_installed) {  // a copy run from build\ doesn't update
         Update u = updateState();
         float bx = 41 + textWidth(ver, 22, REG) + 24, bw = textWidth(tr(L"set.checkupdate"), 22, SEMI) + 48;
         button(B_UPD_CHECK, rc(bx, H - 62, bx + bw, H - 10), tr(L"set.checkupdate"), ST_NORMAL, u != Update::Checking && u != Update::Downloading, 22);
-        const wchar_t* k = u == Update::Checking ? L"update.checking" : u == Update::UpToDate ? L"update.latest" : u == Update::CheckFailed ? L"update.checkfail" : nullptr;
+        k = u == Update::Checking ? L"update.checking" : u == Update::UpToDate ? L"update.latest" : u == Update::CheckFailed ? L"update.checkfail" : nullptr;
         if (k) text(tr(k), rc(bx + bw + 20, H - 56, W - 41, H - 16), 22, u == Update::CheckFailed ? RED : MUTE);
     }
+    if (!k && !g_set.hub.empty()) text(hubStatus(), rc(560, H - 56, W - 41, H - 16), 22, g_hubTried && !g_hubOk ? RED : MUTE, REG, 2);
 }
 
 // Where `labels` go as chips wrapping at `width`: each one's (x, y) from the top left. Returns their height.
@@ -1614,14 +1615,14 @@ static void drawHubWho() {
     }
     wstring who = nameIn(n, langCode(), {});
     text(tr(L"hub.who", { who }), rc(d.left + 40, d.top + 26, d.right - 40, d.top + 82), 36, FG, SEMI);
-    para(tr(L"hub.whobody"), rc(d.left + 40, d.top + 90, d.right - 40, d.top + 156), 24, MUTE);
+    para(tr(L"hub.whobody"), rc(d.left + 40, d.top + 90, d.right - 40, d.top + 180), 24, MUTE);
     std::vector<wstring> names;
     int lit = -1;
     for (auto& p : g_profiles) {
         for (auto& [code, s] : namesOf(p)) if (std::find(called.begin(), called.end(), lower(s)) != called.end()) lit = (int)names.size();
         names.push_back(profileName(p));
     }
-    chipFlow(B_PROF, names, lit, d.left + 40, d.top + 176, d.right - 40, d.bottom - 130, SC_PROFILES);
+    chipFlow(B_PROF, names, lit, d.left + 40, d.top + 194, d.right - 40, d.bottom - 130, SC_PROFILES);
     button(B_HUB_NEW, rc(d.left + 40, d.bottom - 116, d.left + 430, d.bottom - 36), tr(L"hub.new"), ST_NORMAL);
     button(B_NO, rc(d.right - 330, d.bottom - 116, d.right - 40, d.bottom - 36), tr(L"btn.cancel"), ST_NORMAL);
 }
@@ -2567,7 +2568,12 @@ static int shot(const wstring& name, const wchar_t* file) {
     } else if (name == L"run-custom") { startWorkout(builtinPresets()[3]); at(10 + 30 + 30 + 20); }
     else if (name == L"done") { startWorkout(defaultPlan(Mode::Tabata)); at(10 + 240 + 1); }
     else if (name == L"presets") setScreen(PRESETS);
-    else if (name == L"settings") { g_installed = true; setScreen(SETTINGS); }  // as installed, with Check for updates
+    else if (name == L"settings") {  // as installed, with Check for updates, and with the hub down
+        g_installed = g_hubTried = true;
+        g_set.hub = L"http://your-hub:8080";
+        g_hubWaiting = 12;
+        setScreen(SETTINGS);
+    }
     else if (name == L"lift-setup") { seedHistory(); openLiftSetup(); pickExercise(L"bench_press"); }
     else if (name == L"lift-parts") { seedHistory(); openLiftSetup(); }
     else if (name == L"lift-legs") { seedHistory(); openLiftSetup(); g_pickLevel = 1; g_pickPart = P_LEGS; pickExercise(L"squat"); }
@@ -2601,6 +2607,7 @@ static int shot(const wstring& name, const wchar_t* file) {
     else if (name == L"history") { seedHistory(); setScreen(HISTORY); }
     else if (name == L"entry" || name == L"entry-strength") {
         seedHistory();
+        for (auto& e : loadHistory(L"Sam")) setSent(L"Sam", e.when, e.strength ? Sent::Waiting : Sent::Yes);
         setScreen(HISTORY);
         g_entry = 0;  // the AMRAP; else the newest strength session
         while (name == L"entry-strength" && g_entry + 1 < (int)g_hist.size() && !g_hist[g_entry].strength) g_entry++;

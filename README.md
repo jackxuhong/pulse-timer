@@ -143,7 +143,7 @@ Settings → Pulse Hub: type the hub's address, such as `http://your-hub:8080`, 
 timer works as before and keeps everything on the tablet. That screen shows whether the hub answers, when it last did,
 and how many workouts are waiting to go.
 
-- **People:** each person on the hub is listed there. **Add** asks who they are on this tablet: someone already here, who
+- **People:** each person on the hub is listed there. **Link** asks who they are on this tablet: someone already here, who
   keeps their history, or someone new. From then on their name comes from the hub, in the app's language. Guest, and
   people who aren't matched, stay on the tablet only. **Unlink** stops sending; nothing is deleted on either side.
 - **Workouts** of matched people are saved in History first, then sent: after each workout, when the app starts, and every
