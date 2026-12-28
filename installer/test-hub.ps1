@@ -13,9 +13,10 @@ if ($LASTEXITCODE) { throw 'npm ci failed' }
 Pop-Location
 function Start-Hub {
     $script:hub = Start-Process node -ArgumentList 'server/index.js' -WorkingDirectory hub -PassThru -RedirectStandardOutput hub-out.txt -RedirectStandardError hub-err.txt
-    foreach ($i in 1..30) { try { Invoke-RestMethod "$api/health" | Out-Null; return } catch { Start-Sleep 1 } }
-    Get-Content hub-out.txt, hub-err.txt
-    throw "the hub didn't start"
+    foreach ($i in 1..30) { try { Invoke-RestMethod "$api/health" | Out-Null; $up = $true; break } catch { Start-Sleep 1 } }
+    if (-not $up) { Get-Content hub-out.txt, hub-err.txt; throw "the hub didn't start" }
+    # A restart ends the admin session.
+    $script:token = (Invoke-RestMethod "$api/admin/login" -Method Post -ContentType 'application/json' -Body '{"password":"ci-only-password"}').token
 }
 function Wait-For($what, $seconds, $test) {
     foreach ($i in 1..$seconds) { if (& $test) { return }; Start-Sleep 1 }
@@ -25,7 +26,6 @@ function Wait-For($what, $seconds, $test) {
 
 # Someone on the hub, and the same person on the tablet under an old name.
 Start-Hub
-$token = (Invoke-RestMethod "$api/admin/login" -Method Post -ContentType 'application/json' -Body '{"password":"ci-only-password"}').token
 $body = [Text.Encoding]::UTF8.GetBytes('{"name":"Sam","names":{"zh":"' + [char]0x6885 + '"}}')
 # An exercise renamed on the hub, and one the tablet doesn't have.
 function Edit-Hub($method, $path, $json) { Invoke-RestMethod "$api/$path" -Method $method -Headers @{ Authorization = "Bearer $token" } -ContentType 'application/json' -Body $json }

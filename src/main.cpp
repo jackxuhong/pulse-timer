@@ -1510,13 +1510,13 @@ static void drawExercises() {
         D2D1_RECT_F r = rc(list.left, y, list.right, y + rowH);
         fill(r, PANEL, 14);
         bool on = onLists(e);
-        text(exName(e), rc(r.left + 28, r.top, r.left + 520, r.bottom), 28, on ? FG : MUTE, SEMI);
+        text(exName(e), rc(r.left + 28, r.top, r.left + 500, r.bottom), 28, on ? FG : MUTE, SEMI);
         wstring sub = kindName((int)e.kind);
         if (e.need) sub += L" · " + tr(L"exl.needs", { e.alt ? tr(L"exl.or", { equipNames(e.need), equipNames(e.alt) }) : equipNames(e.need) });
-        if (e.hidden) sub = tr(L"exl.hidden") + L" · " + sub;
+        if (e.hidden) sub = tr(L"exl.hidden") + (e.own ? L"" : L" · " + sub);  // two buttons leave no room for more
         if (!e.hub.empty()) sub += L" · " + tr(fromHub(e) ? L"hub.from" : L"hub.entrysent");
         float br2 = r.right - 16;
-        text(sub, rc(r.left + 540, r.top, br2 - (e.own ? 432 : 216), r.bottom), 22, MUTE);
+        text(sub, rc(r.left + 520, r.top, br2 - (e.own ? 432 : 216), r.bottom), 22, MUTE);
         if (e.own) {
             button(B_EXDEL + (int)i, rc(br2 - 200, r.top + 8, br2, r.bottom - 8), tr(!fromHub(e) ? L"btn.delete" : e.hidden ? L"exl.show" : L"exl.hide"), ST_GHOST, true, 24);
             button(B_EXROW + (int)i, rc(br2 - 416, r.top + 8, br2 - 216, r.bottom - 8), tr(e.hidden && !fromHub(e) ? L"exl.show" : L"exl.edit"), ST_GHOST, true, 24);
