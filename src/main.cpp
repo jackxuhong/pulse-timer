@@ -144,6 +144,7 @@ struct HubRow { wstring id, name, local; };   // a hub person and the profile th
 static std::vector<HubRow> g_hubRows;         // as drawn
 static wstring g_hubWho;                      // hub id of the person being matched
 static std::map<wstring, wstring> g_english;  // lang\en.txt
+static std::map<wstring, wstring> g_builtinNames;  // a built-in exercise's name in any language, in lower case -> its id
 
 static long long nowMs() { return g_fakeNow >= 0 ? g_fakeNow : (long long)GetTickCount64(); }
 static long long wallMs() {
@@ -1481,7 +1482,9 @@ static wstring equipNames(unsigned bits) {
         if (bits & (1u << i)) s += (s.empty() ? L"" : L", ") + tr((L"equip." + wstring(kEquipId[i])).c_str());
     return s;
 }
-// Settings → Exercises: every exercise by body part. Built-ins can be hidden from the lists, your own edited or deleted.
+// Settings → Exercises: every exercise by body part. Built-ins and the hub's can be hidden from the lists, your own edited
+// or deleted. What one from the hub logs can be changed too, as the hub doesn't say. One it dropped is hidden: Show brings
+// it back as your own.
 static void drawExercises() {
     float x = barButton(B_BACK, tr(L"btn.back"), W - 27);
     x = barButton(B_PICK_ADD, tr(L"pick.add"), x, ST_ACCENT);
@@ -1511,11 +1514,12 @@ static void drawExercises() {
         wstring sub = kindName((int)e.kind);
         if (e.need) sub += L" · " + tr(L"exl.needs", { e.alt ? tr(L"exl.or", { equipNames(e.need), equipNames(e.alt) }) : equipNames(e.need) });
         if (e.hidden) sub = tr(L"exl.hidden") + L" · " + sub;
+        if (!e.hub.empty()) sub += L" · " + tr(fromHub(e) ? L"hub.from" : L"hub.entrysent");
         float br2 = r.right - 16;
         text(sub, rc(r.left + 540, r.top, br2 - (e.own ? 432 : 216), r.bottom), 22, MUTE);
         if (e.own) {
-            button(B_EXDEL + (int)i, rc(br2 - 200, r.top + 8, br2, r.bottom - 8), tr(L"btn.delete"), ST_GHOST, true, 24);
-            button(B_EXROW + (int)i, rc(br2 - 416, r.top + 8, br2 - 216, r.bottom - 8), tr(L"exl.edit"), ST_GHOST, true, 24);
+            button(B_EXDEL + (int)i, rc(br2 - 200, r.top + 8, br2, r.bottom - 8), tr(!fromHub(e) ? L"btn.delete" : e.hidden ? L"exl.show" : L"exl.hide"), ST_GHOST, true, 24);
+            button(B_EXROW + (int)i, rc(br2 - 416, r.top + 8, br2 - 216, r.bottom - 8), tr(e.hidden && !fromHub(e) ? L"exl.show" : L"exl.edit"), ST_GHOST, true, 24);
         } else button(B_EXROW + (int)i, rc(br2 - 200, r.top + 8, br2, r.bottom - 8), tr(e.hidden ? L"exl.show" : L"exl.hide"), ST_GHOST, true, 24);
     }
     endScroll();
@@ -1525,13 +1529,17 @@ static void drawExEdit() {
     float x = barButton(B_BACK, tr(L"btn.back"), W - 27);
     x = barButton(B_EX_SAVE, tr(L"profiles.save"), x, ST_ACCENT);
     title(tr(g_exEdit.id.empty() ? L"exedit.new" : L"exedit.edit"), x);
-    label(tr(L"exedit.name"), rc(41, TOP, 660, TOP + 30));
-    editBox(kProfileBox, g_exEdit.name);
     std::vector<wstring> parts, kinds;
     for (int p = 0; p < kParts; p++) parts.push_back(partName(p));
     for (int k = 0; k < 3; k++) kinds.push_back(kindName(k));
-    label(tr(L"exedit.part"), rc(41, TOP + 124, W - 41, TOP + 154));
-    float y = chipFlow(B_EXPART, parts, g_exEdit.part, 41, TOP + 160, W - 41, TOP + 292);
+    float y = TOP + 80;
+    if (fromHub(g_exEdit)) text(g_exEdit.name + L" · " + tr(L"hub.from"), rc(41, TOP, W - 41, TOP + 64), 36, FG, SEMI);  // named there
+    else {
+        label(tr(L"exedit.name"), rc(41, TOP, 660, TOP + 30));
+        editBox(kProfileBox, g_exEdit.name);
+        label(tr(L"exedit.part"), rc(41, TOP + 124, W - 41, TOP + 154));
+        y = chipFlow(B_EXPART, parts, g_exEdit.part, 41, TOP + 160, W - 41, TOP + 292);
+    }
     label(tr(L"exedit.logs"), rc(41, y + 6, W - 41, y + 36));
     chipFlow(B_EXKIND, kinds, (int)g_exEdit.kind, 41, y + 42, W - 41, y + 98);
     if (!g_note.empty()) text(g_note, rc(41, H - 70, W - 41, H - 24), 24, WARM, SEMI);
@@ -1709,7 +1717,8 @@ static void startWorkout(const Plan& p) {
 }
 // ---- talking to the hub: one request at a time, on a thread (hubAsk); its answer comes back as WM_HUB, so only this
 // thread touches the files. Nothing is asked during a workout. First the people, which also shows it's really the hub,
-// then the waiting workouts, oldest first. Every 10 minutes; after a workout; and a minute after anything goes wrong.
+// then its exercises, then the waiting workouts, oldest first. Every 10 minutes; after a workout; and a minute after anything
+// goes wrong.
 static const UINT WM_HUB = WM_APP + 1;
 // Counts the matched people's workouts, and finds the oldest one waiting (when = 0 if none).
 // shortcut: reads their whole history after each one sent; keep it in memory if sending years of it is ever too slow
@@ -1729,7 +1738,7 @@ static bool training() { return g_screen == RUN || g_run.kind == Running::STRENG
 static void hubTick() {
     if (g_hubBusy || g_set.hub.empty() || training() || nowMs() < g_hubNext) return;
     g_hubBusy = true;
-    hubAsk(g_hwnd, WM_HUB, g_hubGen, g_set.hub);
+    hubAsk(g_hwnd, WM_HUB, g_hubGen, g_set.hub, L"/profiles");
 }
 static void hubAnswer(const HubReply& r) {
     g_hubBusy = false;
@@ -1737,7 +1746,7 @@ static void hubAnswer(const HubReply& r) {
     g_hubTried = true;
     g_hubOk = false;
     g_hubNext = nowMs() + 60000;
-    if (!r.when) {
+    if (r.path == L"/profiles") {
         std::vector<HubPerson> v;
         if (r.status != 200 || !parseHubPeople(r.body, &v)) return;
         g_hubPeople = v;
@@ -1749,6 +1758,16 @@ static void hubAnswer(const HubReply& r) {
             for (auto& [p, who] : g_people)
                 if (who.hub == h.id && who.names != hubNames(h, langs)) { who.names = hubNames(h, langs); changed = true; }
         if (changed) savePeople(g_people);
+        g_hubOk = true;
+        if (training()) { g_hubNext = 0; return; }  // the rest once it's over
+        g_hubBusy = true;
+        hubAsk(g_hwnd, WM_HUB, g_hubGen, g_set.hub, L"/exercises");
+        return;
+    } else if (r.path == L"/exercises") {
+        std::vector<HubExercise> hub;
+        if (r.status != 200 || !parseHubExercises(r.body, &hub)) return;
+        auto v = g_exList;
+        if (mergeHubExercises(v, hub, g_builtinNames) && saveExercises(v)) g_exList = v;
     } else {
         bool sent = r.status == 200 || r.status == 201 || r.status == 202 || r.status == 204 || r.status == 409;  // 409: it has it already
         if (!sent && r.status != 400 && r.status != 422) return;  // try again later
@@ -1770,8 +1789,9 @@ static void hubAnswer(const HubReply& r) {
     h.lb = g_set.lb;
     h.deviceTime = wallMs();
     h.english = g_english;
+    for (auto& x : g_exList) if (!x.hub.empty()) h.exercises[x.id] = x.hub;
     g_hubBusy = true;
-    hubAsk(g_hwnd, WM_HUB, g_hubGen, g_set.hub, hubRecord(e, h), p, e.when);
+    hubAsk(g_hwnd, WM_HUB, g_hubGen, g_set.hub, L"/workouts", hubRecord(e, h), p, e.when);
 }
 // Matches a hub person with profile `p`, or with a new one if it's empty.
 static void hubMatch(wstring p) {
@@ -1901,7 +1921,7 @@ static void setScreen(Screen s) {
         hubCount();
         addEdit(E_HUB, kHubBox, g_hubText = g_set.hub, 100);
     }
-    if (s == EX_EDIT) addEdit(E_EXNAME, kProfileBox, g_exEdit.name, 40);
+    if (s == EX_EDIT && !fromHub(g_exEdit)) addEdit(E_EXNAME, kProfileBox, g_exEdit.name, 40);
     if (s == PROFILES) {
         g_profiles = listProfiles();
         g_renameIdx = -1;
@@ -2019,7 +2039,11 @@ static void saveExEdit() {
     if (e.kind == ExKind::Hold && !e.secs) e.secs = 30;
     auto v = g_exList;
     if (e.id.empty()) { e.id = newExerciseId(v); v.push_back(e); }
-    else for (auto& x : v) if (x.id == e.id) x = e;
+    else for (auto& x : v) if (x.id == e.id) {
+        e.hub = lower(x.name) == lower(e.name) ? x.hub : L"";  // renamed: no longer the hub's exercise, unless its name matches again
+        x = e;
+    }
+    g_hubNext = 0;
     if (!saveExercises(v)) { g_note = tr(L"history.saveerr"); return; }
     g_exList = v;
     if (g_exFrom == LIFT_SETUP) pickExercise(e.id);
@@ -2066,13 +2090,18 @@ static void onButton(int id) {
     if (id >= B_EXKIND) { g_exEdit.kind = (ExKind)(id - B_EXKIND); return; }
     if (id >= B_EQUIP) { g_set.equipMissing ^= 1u << (id - B_EQUIP); saveSettings(g_set); return; }
     if (id >= B_EXDEL) {
-        if (id - B_EXDEL < (int)g_shownEx.size()) { g_delIdx = g_shownEx[id - B_EXDEL]; g_dialog = D_DEL_EX; }
+        if (id - B_EXDEL >= (int)g_shownEx.size()) return;
+        g_delIdx = g_shownEx[id - B_EXDEL];
+        if (!fromHub(g_exList[g_delIdx])) { g_dialog = D_DEL_EX; return; }
+        Exercise& e = g_exList[g_delIdx];
+        e.hidden = !e.hidden;
+        if (!saveExercises(g_exList)) e.hidden = !e.hidden;
         return;
     }
-    if (id >= B_EXROW) {  // your own: edit it; a built-in: hide or show it
+    if (id >= B_EXROW) {  // your own or the hub's: edit it; a built-in, or one the hub dropped: hide or show it
         if (id - B_EXROW >= (int)g_shownEx.size()) return;
         Exercise& e = g_exList[g_shownEx[id - B_EXROW]];
-        if (e.own) { openExEdit(e, EXERCISES); return; }
+        if (e.own && (!e.hidden || fromHub(e))) { openExEdit(e, EXERCISES); return; }
         e.hidden = !e.hidden;
         if (!saveExercises(g_exList)) e.hidden = !e.hidden;
         return;
@@ -2185,7 +2214,12 @@ static void onButton(int id) {
     case B_HUB_SAVE: {
         wstring a = hubAddress(g_hubText);
         if (a.empty() && !trimmed(g_hubText).empty()) { g_note = tr(L"hub.badaddress"); return; }
-        if (a != g_set.hub) { g_hubPeople.clear(); g_hubSynced = 0; }
+        if (a != g_set.hub) {
+            g_hubPeople.clear();
+            g_hubSynced = 0;
+            for (auto& e : g_exList) e.hub.clear();  // ids belong to one hub; the next list links them again by name
+            saveExercises(g_exList);
+        }
         g_set.hub = a;
         g_hubGen++;
         g_hubTried = g_hubOk = false;
@@ -2210,7 +2244,7 @@ static void onButton(int id) {
     }
     case B_EX_SAVE: saveExEdit(); return;
     case B_DEL_EX_YES:
-        if (g_delIdx >= 0 && g_delIdx < (int)g_exList.size() && g_exList[g_delIdx].own) {
+        if (g_delIdx >= 0 && g_delIdx < (int)g_exList.size() && g_exList[g_delIdx].own && !fromHub(g_exList[g_delIdx])) {
             auto v = g_exList;
             if (v[g_delIdx].id == g_liftEx) g_liftEx.clear();
             v.erase(v.begin() + g_delIdx);
@@ -2584,6 +2618,14 @@ static int shot(const wstring& name, const wchar_t* file) {
         startLift();
         setDone(); g_run.timer.skip(nowMs()); advanced();
     } else if (name == L"exercises") { g_manPart = P_LEGS; g_exList[13].hidden = true; setScreen(EXERCISES); }
+    else if (name == L"hub-exercises" || name == L"hub-ex-edit") {
+        mergeHubExercises(g_exList, { { L"16", L"Back squat", P_LEGS, true }, { L"17", L"Leg press", P_LEGS, true }, { L"30", L"Wall sit", P_LEGS, false } }, g_builtinNames);
+        g_exList.back().hidden = true;
+        g_manPart = P_LEGS;
+        setScreen(EXERCISES);
+        if (name == L"hub-exercises") g_offs[SC_LIST] = 5000;  // the end, where the hub's are
+        else openExEdit(g_exList.back(), EXERCISES);
+    }
     else if (name == L"ex-edit") { Exercise e; e.own = true; e.name = L"Sled push"; e.part = P_LEGS; openExEdit(e, EXERCISES); }
     else if (name == L"equipment") { g_set.equipMissing = EQ_CABLE | EQ_DIP; setScreen(EQUIPMENT); }
     else if (name == L"lift") lifting(1);
@@ -2704,10 +2746,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     g_people = loadPeople();
     g_english = langStrings(g_langDir, L"en");
     {   // history from before exercises had ids gets them, matched by name in every language
-        std::map<wstring, wstring> names;
         for (auto& l : g_langs)
-            for (auto& [k, v] : langStrings(g_langDir, l.code)) if (k.compare(0, 3, L"ex.") == 0) names[lower(v)] = k.substr(3);
-        linkLifts(names);
+            for (auto& [k, v] : langStrings(g_langDir, l.code)) if (k.compare(0, 3, L"ex.") == 0) g_builtinNames[lower(v)] = k.substr(3);
+        linkLifts(g_builtinNames);
         g_exList = loadExercises();
     }
     g_set = loadSettings();

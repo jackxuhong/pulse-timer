@@ -17,13 +17,16 @@ static const wchar_t* const kPartId[kParts] = { L"chest", L"back", L"legs", L"sh
 static const wchar_t* const kExKindId[3] = { L"weighted", L"bodyweight", L"hold" };
 
 struct Exercise {
-    std::wstring id, name;  // name: your own exercises only; built-ins are named by "ex.<id>"
+    std::wstring id, name;  // name: not for built-ins, which are named by "ex.<id>"
     ExKind kind = ExKind::Weighted;
     int part = P_OTHER;
     int sets = 3, reps = 10, secs = 0, rest = 60;  // defaults; secs: a hold's, per set
     unsigned need = 0, alt = 0;  // equipment it needs, or else `alt` (a goblet squat: a kettlebell, or dumbbells)
-    bool own = false, hidden = false;
+    bool own = false, hidden = false;  // own: not a built-in
+    std::wstring hub;  // the same exercise's id on Pulse Hub, digits; empty: not there
 };
+// Added from Pulse Hub ("h<id>"), so its name and body part are changed there. One the hub drops becomes your own.
+inline bool fromHub(const Exercise& e) { return e.own && !e.hub.empty() && e.id[0] == L'h'; }
 // Can it be done without the equipment in `missing`?
 inline bool available(const Exercise& e, unsigned missing) { return !(e.need & missing) || (e.alt && !(e.alt & missing)); }
 

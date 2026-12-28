@@ -419,7 +419,8 @@ bool lastLift(const wstring& profile, const wstring& id, Lift* lift, SetLog* set
     return false;
 }
 
-// ---- exercises.txt: a "hide=<id>" line per built-in taken off the lists, then a block per exercise of your own
+// ---- exercises.txt: a "hide=<id>" line per built-in taken off the lists and "link=<id>|<hub id>" per one on Pulse Hub,
+// then a block per exercise of your own or from the hub
 std::wstring lower(wstring s) { for (auto& c : s) c = towlower(c); return s; }
 std::vector<Exercise> loadExercises() {
     auto v = builtinExercises();
@@ -428,6 +429,7 @@ std::vector<Exercise> loadExercises() {
     pairs.push_back({ L"", L"" });
     for (auto& [k, val] : pairs) {
         if (k == L"hide") { for (auto& b : v) if (b.id == val) b.hidden = true; }
+        else if (k == L"link") { for (auto& b : v) if (val.compare(0, b.id.size() + 1, b.id + L"|") == 0) b.hub = val.substr(b.id.size() + 1); }
         else if (k.empty()) {
             if (!e.id.empty() && !e.name.empty()) {
                 e.own = true;
@@ -436,6 +438,8 @@ std::vector<Exercise> loadExercises() {
             e = Exercise();
         } else if (k == L"id") e.id = val;
         else if (k == L"name") e.name = val;
+        else if (k == L"hub") e.hub = val;
+        else if (k == L"hidden") e.hidden = val == L"1";
         else if (k == L"kind") { for (int i = 0; i < 3; i++) if (val == kExKindId[i]) e.kind = (ExKind)i; }
         else if (k == L"part") { for (int i = 0; i < kParts; i++) if (val == kPartId[i]) e.part = i; }
         else if (k == L"sets") e.sets = clampi(num(val), 1, 20);
@@ -448,10 +452,12 @@ std::vector<Exercise> loadExercises() {
 bool saveExercises(const std::vector<Exercise>& v) {
     wstring s;
     for (auto& e : v) if (!e.own && e.hidden) s += kv(L"hide", e.id);
+    for (auto& e : v) if (!e.own && !e.hub.empty()) s += kv(L"link", e.id + L"|" + e.hub);
     for (auto& e : v)
         if (e.own)
             s += L"\n" + kv(L"id", e.id) + kv(L"name", e.name) + kv(L"kind", kExKindId[(int)e.kind]) + kv(L"part", kPartId[e.part]) +
-                 kv(L"sets", e.sets) + kv(L"reps", e.reps) + kv(L"secs", e.secs) + kv(L"rest", e.rest);
+                 kv(L"sets", e.sets) + kv(L"reps", e.reps) + kv(L"secs", e.secs) + kv(L"rest", e.rest) +
+                 (e.hub.empty() ? L"" : kv(L"hub", e.hub)) + (e.hidden ? kv(L"hidden", 1) : L"");
     return writeText(at(L"exercises.txt"), s);
 }
 wstring newExerciseId(const std::vector<Exercise>& v) {

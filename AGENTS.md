@@ -2,8 +2,8 @@
 
 The gym timer of the Pulse family: one small native exe (C++17, Win32, Direct2D) for a Windows 8.1 touch tablet with a
 slow 32-bit Atom. Ported from [GymClock](https://github.com/jackxuhong/gym_clock) with its history. See
-[README.md](README.md) for what it does. People and workouts go through
-Pulse Hub; its exercise library and MQTT live data aren't built yet.
+[README.md](README.md) for what it does. People, exercises and workouts go through
+Pulse Hub; MQTT live data isn't built yet.
 
 ## Shared documents
 

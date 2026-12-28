@@ -13,7 +13,7 @@ The gym timer of the Pulse family: a workout clock and interval timer, readable 
 | [Pulse Hub](https://github.com/jackxuhong/pulse-hub) | Home server: profiles, history, reports, live data |
 
 **State:** everything GymClock does works here, and its data is copied when you install. People and workouts go through
-[Pulse Hub](#pulse-hub); its exercise library and live data aren't used yet.
+[Pulse Hub](#pulse-hub); live data isn't built yet.
 
 It was built for an old Windows 8.1 tablet
 (Samsung ATIV Smart PC 500T, Atom Z2760, 32-bit), but it runs on any Windows 8.1, 10 or 11 PC, 32-bit or 64-bit.
@@ -106,8 +106,8 @@ updates** in Settings, and installs it by itself. To publish a release, go to th
 
 Data goes in `Data\` in the install folder: `settings.txt`, `presets.txt`, `running.txt` (the workout in progress), and
 `History\<profile>.txt` (a block of `key=value` lines per workout), `profiles.txt` (each person's name in each
-language; the history file is named after the first of them), and `exercises.txt` (your own exercises, and the
-built-in ones hidden). `profiles.txt` also has who each person is on the hub, and each workout in History whether it has been
+language; the history file is named after the first of them), and `exercises.txt` (your own exercises, those from
+the hub, and which built-in ones are hidden or on the hub). `profiles.txt` also has who each person is on the hub, and each workout in History whether it has been
 sent (`hub=waiting`, `sent` or `refused`). `device=` in `settings.txt` is the tablet's name on the hub, `gym-tablet` unless you
 change it there. History stores each exercise's id; history from before exercises had ids is matched to them by
 name, in any language, when the app starts, and names it doesn't know become exercises of your own. Version 1's strength logs,
@@ -150,19 +150,25 @@ and how many workouts are waiting to go.
   minute while the hub can't be reached. Nothing is sent during a workout. A workout's page in History says whether it's
   on the hub, waiting, or wasn't accepted.
 - **Older history** stays on the tablet until you tap **Send older workouts**. Sending twice never makes a copy.
+- **Exercises:** the hub's exercises are downloaded with the people, and kept for when the hub is down. One the tablet has
+  already, by name, is linked to the hub's and keeps its name here; the others are added, except cardio. Sets are sent under the
+  hub's exercise, even if it's renamed there. Settings → Exercises says which are on the hub or from it. Ones from the hub are
+  renamed there; here you can hide them, or change what they log (the hub doesn't say if one is held for time). One deleted
+  on the hub is hidden here, and its history stays.
 - Deleting a workout or a person here doesn't delete them on the hub.
 
 Weights are sent in the unit chosen in Settings → Weight. Timer workouts are filed on the hub as "other", with their
-plan, rounds and laps kept in the record; its web page doesn't show those yet. Built-in exercises are sent by their
-English names, matched to the hub's starter list where that calls them something else.
+plan, rounds and laps kept in the record; its web page doesn't show those yet. An exercise that isn't on the hub is sent by
+name only, a built-in one by its English name.
 
-If you move to a different hub (not just a new address for the same one), unlink everyone first: ids belong to one hub.
+If you move to a different hub (not just a new address for the same one), unlink everyone first: ids belong to one hub. Exercises are
+matched again by name whenever the address changes.
 
 The shared rules are in Pulse Home: [the workout record](https://github.com/jackxuhong/pulse-home/blob/main/architecture/workout-record.md),
 [how a device works with the hub](https://github.com/jackxuhong/pulse-home/blob/main/architecture/device-integration.md) and the
 [API](https://github.com/jackxuhong/pulse-home/blob/main/architecture/api.md).
 
-**Not built yet:** the hub's exercise library, sending a person or an exercise from the tablet to the hub, and live data
+**Not built yet:** sending a person or an exercise from the tablet to the hub, and live data
 over MQTT for Home Assistant.
 
 Not planned for now: heart rate, coaching, any cloud service.

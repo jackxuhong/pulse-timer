@@ -2,7 +2,7 @@
 
 ## Version numbers
 
-Pulse Timer starts at 0.9.0, not yet released. For the first release choose **major**, which makes it 1.0.0.
+The first release was 1.0.0.
 
 The version is `MAJOR.MINOR.PATCH`, kept in the `VERSION` file at the root of the repo. That file is the only place
 it lives. The build reads it and puts it in:
