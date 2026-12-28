@@ -32,7 +32,7 @@ jobs:
           $names = 'home','setup-tabata','setup-custom','run-warmup','run-tabata','run-rest','run-amrap','run-stopwatch','run-custom',
             'done','presets','settings','lift-setup','lift-parts','lift-legs','lift','lift-rest','lift-done','lift-summary','exit','picker',
             'history','entry','entry-strength','progress','profiles','exercises','ex-edit','equipment',
-            'hub','hub-who'
+            'hub','hub-who','hub-exercises','hub-ex-edit'
           foreach ($lang in 'en','zh-Hans') { foreach ($n in $names) {
             $data = Join-Path $env:RUNNER_TEMP "shot-$lang-$n"
             $p = Start-Process build\pulsetimer.exe -ArgumentList '--data',$data,'--lang',$lang,'--shot',$n,"shots\$n-$lang.png" -PassThru -Wait

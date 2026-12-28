@@ -13,9 +13,10 @@ if ($LASTEXITCODE) { throw 'npm ci failed' }
 Pop-Location
 function Start-Hub {
     $script:hub = Start-Process node -ArgumentList 'server/index.js' -WorkingDirectory hub -PassThru -RedirectStandardOutput hub-out.txt -RedirectStandardError hub-err.txt
-    foreach ($i in 1..30) { try { Invoke-RestMethod "$api/health" | Out-Null; return } catch { Start-Sleep 1 } }
-    Get-Content hub-out.txt, hub-err.txt
-    throw "the hub didn't start"
+    foreach ($i in 1..30) { try { Invoke-RestMethod "$api/health" | Out-Null; $up = $true; break } catch { Start-Sleep 1 } }
+    if (-not $up) { Get-Content hub-out.txt, hub-err.txt; throw "the hub didn't start" }
+    # A restart ends the admin session.
+    $script:token = (Invoke-RestMethod "$api/admin/login" -Method Post -ContentType 'application/json' -Body '{"password":"ci-only-password"}').token
 }
 function Wait-For($what, $seconds, $test) {
     foreach ($i in 1..$seconds) { if (& $test) { return }; Start-Sleep 1 }
@@ -25,8 +26,12 @@ function Wait-For($what, $seconds, $test) {
 
 # Someone on the hub, and the same person on the tablet under an old name.
 Start-Hub
-$token = (Invoke-RestMethod "$api/admin/login" -Method Post -ContentType 'application/json' -Body '{"password":"ci-only-password"}').token
 $body = [Text.Encoding]::UTF8.GetBytes('{"name":"Sam","names":{"zh":"' + [char]0x6885 + '"}}')
+# An exercise renamed on the hub, and one the tablet doesn't have.
+function Edit-Hub($method, $path, $json) { Invoke-RestMethod "$api/$path" -Method $method -Headers @{ Authorization = "Bearer $token" } -ContentType 'application/json' -Body $json }
+function Hub-Exercise($name) { ((Invoke-RestMethod "$api/exercises").exercises | Where-Object name -eq $name).id }
+$squat = Hub-Exercise 'Back squat'
+$sled = (Edit-Hub Post 'exercises' '{"name":"Sled push","body_part":"legs","default_unit":"kg"}').id
 $id = (Invoke-RestMethod "$api/profiles" -Method Post -Headers @{ Authorization = "Bearer $token" } -ContentType 'application/json; charset=utf-8' -Body $body).id
 Stop-Process $hub.Id; Start-Sleep 1
 
@@ -66,6 +71,10 @@ if ($ms -ne $t - 11644473600000) { throw "the start time is wrong: $ms" }
 $w = $all | Where-Object kind -eq 'other'
 if ($w.program.name -ne 'Classic Tabata' -or $w.ended -ne 'early' -or $w.duration_s -ne 240) { throw 'the timer workout is wrong' }
 if ((Select-String 'hub=sent' $sam).Count -ne 2 -or (Select-String 'hub=refused' $sam).Count -ne 1) { throw "the history doesn't say what was sent" }
+if ($s.sets[0].exercise_id -ne $squat) { throw "the set isn't under the hub's squat" }
+$exFile = Join-Path $data 'exercises.txt'
+$ex = Get-Content -Raw -Encoding utf8 $exFile
+if ($ex -notmatch "link=squat\|$squat\s" -or $ex -notmatch "id=h$sled\r?\nname=Sled push\s" -or $ex -match 'Treadmill') { throw "the hub's exercises aren't on the tablet: $ex" }
 $people = Get-Content -Raw -Encoding utf8 (Join-Path $data 'profiles.txt')
 if ($people -notmatch 'name.en=Sam\s' -or $people -notmatch ('name.zh-Hans=' + [char]0x6885)) { throw "the hub's names weren't used: $people" }
 Stop-Process $app.Id; Start-Sleep 1
@@ -75,5 +84,18 @@ Stop-Process $app.Id; Start-Sleep 1
 $app = Start-Process build\pulsetimer.exe -ArgumentList '--window', '--data', $data -PassThru
 Wait-For 'sending again' 30 { (Select-String 'hub=sent' $sam).Count -eq 2 }
 if ((Invoke-RestMethod "$api/workouts").workouts.Count -ne 2) { throw 'sending again made a copy' }
+Stop-Process $app.Id; Start-Sleep 1
+
+# Exercises change on the hub: a renamed one still gets its sets by id, and a deleted one is hidden here, not lost.
+Edit-Hub Patch "exercises/$squat" '{"name":"High-bar squat"}' | Out-Null
+Edit-Hub Delete "exercises/$sled" | Out-Null
+$t2 = $t + 3600000
+Add-Content -NoNewline -Encoding utf8 $sam "when=$t2`nsecs=600`nfinished=1`nkind=strength`nhub=waiting`nlift=1|90|Squat`nliftex=squat|weighted`nset=0|5|900`n`n"
+$app = Start-Process build\pulsetimer.exe -ArgumentList '--window', '--data', $data -PassThru
+Wait-For 'the workout after the rename' 30 { (Select-String 'hub=sent' $sam).Count -eq 3 }
+$new = (Invoke-RestMethod "$api/workouts").workouts | Where-Object { $_.id -like "*-$($t2 - 11644473600000)" }
+if ((Invoke-RestMethod "$api/workouts/$($new.id)").sets[0].exercise_id -ne $squat) { throw 'a set lost its exercise after a rename on the hub' }
+$ex = Get-Content -Raw -Encoding utf8 $exFile
+if ($ex -notmatch "(?s)id=h$sled\r?\n[^=]+=Sled push.*hidden=1") { throw "the deleted exercise wasn't hidden: $ex" }
 Stop-Process $app.Id, $hub.Id
 'Pulse Hub test passed'

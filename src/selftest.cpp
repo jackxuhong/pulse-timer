@@ -374,6 +374,40 @@ int main() {
             CHECK(parseJson(hubRecord(t, r), &j) && j["activity"].s == "timer" && j["kind"].s == "other" && j["ended"].s == "early" && j["program"]["name"].s == "Sprints");
             CHECK(j["timer"]["mode"].s == toUtf8(modeId((Mode)k)) && j["timer"]["laps_ms"].items.size() == 2);
         }
+        // the hub's exercises: linked by name in any language, else added; renamed, dropped and back again
+        std::vector<HubExercise> hx;
+        CHECK(!parseHubExercises("{\"profiles\":[]}", &hx) && parseHubExercises("{\"exercises\":[{\"id\":\"16\",\"name\":\"Back squat\",\"body_part\":\"legs\",\"kind\":\"strength\",\"default_unit\":\"kg\"},"
+            "{\"id\":\"3\",\"name\":\"PUSH-UP\",\"body_part\":\"chest\",\"kind\":\"strength\",\"default_unit\":null},{\"id\":\"26\",\"name\":\"Burpee\",\"body_part\":\"full body\",\"kind\":\"strength\",\"default_unit\":null},"
+            "{\"id\":\"40\",\"name\":\"sled push\",\"body_part\":\"legs\",\"kind\":\"strength\",\"default_unit\":\"kg\"},{\"id\":\"27\",\"name\":\"Treadmill\",\"body_part\":\"cardio\",\"kind\":\"cardio\"},{\"id\":\"x\",\"name\":\"Bad\"}]}", &hx));
+        CHECK(hx.size() == 4 && hx[0].part == P_LEGS && hx[0].weighted && hx[2].part == P_OTHER && !hx[2].weighted);
+        const std::map<std::wstring, std::wstring> builtin = { { L"squat", L"squat" }, { L"push-up", L"pushup" } };
+        auto had = loadExercises(), ex = builtinExercises();
+        const size_t n = ex.size();
+        ex[0].hidden = true;
+        Exercise sled;
+        sled.own = true; sled.id = L"u1"; sled.name = L"Sled push"; sled.part = P_OTHER;
+        ex.push_back(sled);
+        auto by = [&](const wchar_t* id) { for (auto& x : ex) if (x.id == id) return x; return Exercise(); };
+        CHECK(mergeHubExercises(ex, hx, builtin) && !mergeHubExercises(ex, hx, builtin) && ex.size() == n + 2);
+        CHECK(by(L"squat").hub == L"16" && by(L"pushup").hub == L"3" && by(L"u1").hub == L"40" && by(L"u1").part == P_OTHER && !fromHub(by(L"u1")));
+        CHECK(ex.back().id == L"h26" && ex.back().name == L"Burpee" && ex.back().kind == ExKind::Bodyweight && fromHub(ex.back()));
+        ex.back().hidden = true;
+        CHECK(saveExercises(ex));
+        ex = loadExercises();
+        CHECK(ex.size() == n + 2 && by(L"squat").hub == L"16" && by(L"bench_press").hidden && by(L"u1").hub == L"40" && fromHub(by(L"h26")) && by(L"h26").hidden);
+        CHECK(!mergeHubExercises(ex, hx, builtin) && by(L"h26").hidden);  // hidden here: stays so
+        ex.back().hidden = false;
+        hx[0].name = L"High-bar squat"; hx[2].name = L"Burpees";
+        CHECK(mergeHubExercises(ex, hx, builtin) && ex.size() == n + 2 && by(L"squat").hub == L"16" && by(L"h26").name == L"Burpees");
+        auto all = hx;
+        hx.erase(hx.begin() + 2);
+        CHECK(mergeHubExercises(ex, hx, builtin) && ex.size() == n + 2 && by(L"h26").hidden && !fromHub(by(L"h26")) && !mergeHubExercises(ex, hx, builtin));
+        CHECK(mergeHubExercises(ex, all, builtin) && ex.size() == n + 2 && !by(L"h26").hidden && fromHub(by(L"h26")));
+        for (auto& x : ex) x.hub.clear();  // another hub, where 26 is something else
+        CHECK(mergeHubExercises(ex, { { L"26", L"Leg press", P_LEGS, true } }, builtin) && ex.size() == n + 3 && by(L"h26").name == L"Burpees" && by(L"h26_").hub == L"26");
+        CHECK(saveExercises(had));
+        r.exercises = { { L"squat", L"16" } };
+        CHECK(parseJson(hubRecord(e, r), &j) && j["strength"]["sets"].items[0]["exercise_id"].s == "16" && j["strength"]["sets"].items[1]["exercise_id"].type == Json::Null);
         // what's been sent is kept in the history
         CHECK(addProfile(L"Hub") && saveEntry(L"Hub", e) && loadHistory(L"Hub")[0].hub == Sent::No && sendOlder(L"Hub") && loadHistory(L"Hub")[0].hub == Sent::Waiting);
         CHECK(setSent(L"Hub", e.when, Sent::Yes) && sendOlder(L"Hub") && loadHistory(L"Hub")[0].hub == Sent::Yes && loadHistory(L"Hub")[0].log.size() == 4);
