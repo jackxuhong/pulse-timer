@@ -2,7 +2,8 @@
 
 The gym timer of the Pulse family: one small native exe (C++17, Win32, Direct2D) for a Windows 8.1 touch tablet with a
 slow 32-bit Atom. Ported from [GymClock](https://github.com/jackxuhong/gym_clock) with its history. See
-[README.md](README.md) for what it does. **The link to Pulse Hub isn't built yet.**
+[README.md](README.md) for what it does. People and workouts go through
+Pulse Hub; its exercise library and MQTT live data aren't built yet.
 
 ## Shared documents
 
@@ -28,6 +29,8 @@ Keep it that way:
 
 - `src/engine.h`: timers and strength sessions, no Windows calls. `src/exercises.h`: the built-in exercises.
 - `src/store.cpp`: everything saved in `Data\`, as text files. `src/i18n.cpp` and `lang/`: every visible string.
+- `src/hub.cpp`: the hub's people and the workout records; `src/http.cpp`, `src/json.h` under it. When to ask, and every
+  file, is `main.cpp`'s ("talking to the hub"), on the main thread; the other thread only does the request.
 - `src/main.cpp`: screens, touch, sound, speech. `src/update.cpp`: updates from this repo's GitHub Releases.
 - `src/selftest.cpp`: the checks. `installer/`, `package.cmd`, `bump.cmd`: see [docs/RELEASING.md](docs/RELEASING.md).
 
@@ -40,7 +43,8 @@ build.cmd      builds build\pulsetimer.exe and runs the self-checks
 package.cmd    the same, then makes the zip in dist\
 ```
 
-On another system, open a pull request: CI builds it, runs the checks, tries the installer, and attaches the zip and a
+On another system, open a pull request: CI builds it, runs the checks, tries the installer, sends workouts to a real
+Pulse Hub (`installer/test-hub.ps1`), and attaches the zip and a
 picture of each screen in both languages as **pulse-timer**. Look at the pictures after changing a screen.
 
 ## Rules for changes

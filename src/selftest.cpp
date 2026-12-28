@@ -1,7 +1,10 @@
 ﻿// Self-checks for the engine, strings and store. build.cmd runs this after every build.
 #include "audio.h"
 #include "engine.h"
+#include "http.h"
+#include "hub.h"
 #include "i18n.h"
+#include "json.h"
 #include "store.h"
 #include "update.h"
 #include <windows.h>
@@ -174,9 +177,14 @@ int main() {
         CHECK(renameProfile(L"jack", L"Jack") && !renameProfile(L"Jack", L"mei") && !renameProfile(L"Guest", L"Bob") && !renameProfile(L"Jack", L"Guest"));
         CHECK(!deleteProfile(kGuest) && deleteProfile(L"Mei") && listProfiles() == std::vector<wstring>({ kGuest, L"Jack" }));
         // names per language: saved and read back, and the fallback goes in the languages' order
-        CHECK(loadProfileNames().empty());
-        std::map<wstring, Names> m = { { L"Jack", { { L"en", L"Jack" }, { L"zh-Hans", L"杰克" } } }, { L"梅", { { L"zh-Hans", L"梅" } } } };
-        CHECK(saveProfileNames(m) && loadProfileNames() == m);
+        CHECK(loadPeople().empty());
+        std::map<wstring, Person> people = { { L"Jack", { { { L"en", L"Jack" }, { L"zh-Hans", L"杰克" } }, L"7" } }, { L"梅", { { { L"zh-Hans", L"梅" } }, L"" } } };
+        CHECK(savePeople(people));
+        auto back = loadPeople();
+        CHECK(back.size() == 2 && back[L"Jack"].hub == L"7" && back[L"Jack"].names == people[L"Jack"].names && back[L"梅"].hub.empty());
+        std::map<wstring, Names> m = { { L"Jack", people[L"Jack"].names }, { L"梅", people[L"梅"].names } };
+        CHECK(freeProfile(L"jack") == L"jack 2" && freeProfile(L"A/B: C.") == L"A B  C" && freeProfile(L"con") == L"Person" && freeProfile(L"Guest") == L"Guest 2");
+        CHECK(validProfile(freeProfile(wstring(80, L'x'))) && validProfile(freeProfile(wstring(19, L'x') + L"\xD83D\xDE00")));
         const std::vector<wstring> order = { L"en", L"zh-Hans" };
         CHECK(nameIn(m[L"Jack"], L"zh-Hans", order) == L"杰克" && nameIn(m[L"Jack"], L"fr", order) == L"Jack");
         CHECK(nameIn(m[L"梅"], L"en", order) == L"梅" && nameIn({}, L"en", order).empty());
@@ -323,6 +331,57 @@ int main() {
         auto x = loadExercises();
         CHECK(x.size() == b.size() + 2 && x.back().name == L"Bench, flat" && x.back().own && x.back().sets == 2);
         CHECK(linkLifts(names) && loadExercises().size() == x.size());  // nothing left to link
+    }
+    {   // the hub's replies, and the records sent to it
+        Json j;
+        CHECK(parseJson(" {\"a\": [1, -2.5e3, true, null, {\"b\": \"x\\n\\u6885\\ud83d\\ude00\\\"\\\\\"}], \"c\": {}} ", &j) && j["a"].items.size() == 5);
+        CHECK(j["a"].items[1].s == "-2.5e3" && j["a"].items[4]["b"].s == "x\n\xE6\xA2\x85\xF0\x9F\x98\x80\"\\" && j["nope"]["x"].type == Json::Null);
+        for (auto bad : { "", "{", "[1,]", "{\"a\" 1}", "\"\\u12\"", "\"\\ud83d\"", "[1] x", "<html>", "nul" }) CHECK(!parseJson(bad, &j));
+        CHECK(!parseJson(std::string(100000, '['), &j));  // too deep, not a crash
+        CHECK(jsonQuote("a\"\\\n") == "\"a\\\"\\\\\\u000a\"");
+
+        std::vector<HubPerson> v;
+        CHECK(!parseHubPeople("<html>a router</html>", &v) && !parseHubPeople("{\"profiles\": 1}", &v) && parseHubPeople("{\"profiles\": []}", &v) && v.empty());
+        CHECK(parseHubPeople("{\"profiles\":[{\"id\":\"7\",\"name\":\" Mei\\nLi \",\"names\":{\"zh\":\"\\u6885\"},\"settings\":{\"x\":{\"name\":\"no\"}}},{\"id\":\"7x\",\"name\":\"Bad\"},{\"id\":\"8\",\"name\":\"Sam\",\"names\":{}}],\"server_time_ms\":1}", &v));
+        CHECK(v.size() == 2 && v[0].id == L"7" && v[0].name == L"Mei Li" && v[1].name == L"Sam");
+        CHECK(hubNames(v[0], { L"en", L"zh-Hans" }) == Names({ { L"en", L"Mei Li" }, { L"zh-Hans", L"\x6885" } }) && hubNames(v[1], { L"zh-Hans" }) == Names({ { L"zh-Hans", L"Sam" } }));
+
+        CHECK(hubAddress(L" hub:8080/ ") == L"http://hub:8080" && hubAddress(L"HTTPS://hub") == L"HTTPS://hub" && hubAddress(L"").empty());
+        for (auto bad : { L"ftp://hub", L"http://", L"http://:80", L"two words", L"hub?x", L"http:///x" }) CHECK(hubAddress(bad).empty());
+
+        HubRecord r;
+        r.personId = L"7"; r.personName = L"Mei \"M\""; r.device = L"gym-tablet"; r.version = L"1.0.0"; r.program = L"Sprints"; r.lb = true;
+        r.deviceTime = 13410000900000;
+        r.english = { { L"ex.squat", L"Squat" }, { L"ex.pushup", L"Push-up" }, { L"ex.plank", L"Plank" } };
+        Entry e;
+        e.when = 13410000000000;
+        e.secs = 600;
+        e.strength = true;
+        e.lifts = { { L"深蹲", 1, 120, L"squat" }, { L"俯卧撑", 1, 0, L"pushup", ExKind::Bodyweight }, { L"Plank", 1, 60, L"plank", ExKind::Hold }, { L"Sled push", 1, 0, L"u1" } };
+        e.log = { { 0, 5, weightKg(135, true) }, { 1, 20 }, { 2, 0, 0, 45 }, { 3, 8, 20 } };
+        CHECK(parseJson(hubRecord(e, r), &j));
+        CHECK(j["format"].s == "pulse.workout/1" && j["id"].s == "timer-gym-tablet-1765526400000" && j["started_at_ms"].s == "1765526400000" && j["device_time_ms"].s == "1765527300000");
+        CHECK(j["kind"].s == "strength" && j["units"].s == "imperial" && j["duration_s"].s == "600" && j["person"]["id"].s == "7" && j["person"]["name"].s == "Mei \"M\"");
+        auto& sets = j["strength"]["sets"].items;
+        CHECK(sets.size() == 4 && sets[0]["exercise"].s == "Back squat" && sets[0]["weight"].s == "135" && sets[0]["unit"].s == "lb" && sets[0]["rest_s"].s == "120");
+        CHECK(sets[1]["exercise"].s == "Push-up" && sets[1]["reps"].s == "20" && sets[1]["weight"].type == Json::Null);
+        CHECK(sets[2]["duration_s"].s == "45" && sets[2]["reps"].type == Json::Null && sets[3]["exercise"].s == "Sled push" && sets[3]["weight"].s == "44");
+        e.secs = 0;
+        CHECK(parseJson(hubRecord(e, r), &j) && j["id"].s == "timer-gym-tablet-1765526400000-p7");
+        for (int k = 0; k < kModes; k++) {  // every timer makes a record that reads back
+            Entry t;
+            t.when = e.when; t.secs = 90; t.finished = false; t.plan = defaultPlan((Mode)k); t.rounds = 2; t.laps = { 1000, 2000 };
+            CHECK(parseJson(hubRecord(t, r), &j) && j["activity"].s == "timer" && j["kind"].s == "other" && j["ended"].s == "early" && j["program"]["name"].s == "Sprints");
+            CHECK(j["timer"]["mode"].s == toUtf8(modeId((Mode)k)) && j["timer"]["laps_ms"].items.size() == 2);
+        }
+        // what's been sent is kept in the history
+        CHECK(addProfile(L"Hub") && saveEntry(L"Hub", e) && loadHistory(L"Hub")[0].hub == Sent::No && sendOlder(L"Hub") && loadHistory(L"Hub")[0].hub == Sent::Waiting);
+        CHECK(setSent(L"Hub", e.when, Sent::Yes) && sendOlder(L"Hub") && loadHistory(L"Hub")[0].hub == Sent::Yes && loadHistory(L"Hub")[0].log.size() == 4);
+        CHECK(setSent(L"Nobody", 1, Sent::Yes) && !hasProfile(L"Nobody"));  // deleted while it was being sent: not made again
+        CHECK(deleteProfile(L"Hub"));
+        Settings s = loadSettings();
+        s.hub = L"http://hub:8080";
+        CHECK(saveSettings(s) && loadSettings().hub == s.hub && loadSettings().device == L"gym-tablet");
     }
     {   // auto-update: versions, and GitHub's releases/latest reply (pretty-printed, as the API sends it)
         CHECK(versionNumber("v1.2.3") == 1002003 && versionNumber("1.10.0") > versionNumber("1.9.9"));

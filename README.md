@@ -12,8 +12,8 @@ The gym timer of the Pulse family: a workout clock and interval timer, readable 
 | **Pulse Timer** | Gym timer (Windows) |
 | [Pulse Hub](https://github.com/jackxuhong/pulse-hub) | Home server: profiles, history, reports, live data |
 
-**State:** everything GymClock does works here, and its data is copied when you install. **The link to Pulse Hub isn't
-built yet;** see [Next](#next-pulse-hub).
+**State:** everything GymClock does works here, and its data is copied when you install. People and workouts go through
+[Pulse Hub](#pulse-hub); its exercise library and live data aren't used yet.
 
 It was built for an old Windows 8.1 tablet
 (Samsung ATIV Smart PC 500T, Atom Z2760, 32-bit), but it runs on any Windows 8.1, 10 or 11 PC, 32-bit or 64-bit.
@@ -83,6 +83,7 @@ ended in its first 30 seconds.
 - `src/i18n.cpp`: strings from `lang\*.txt`, with English fallback, `{0}` placeholders and `.one`/`.other` plurals
 - `src/store.cpp`: settings, presets, the workout in progress, profiles and their history
 - `src/main.cpp`: screens, touch, sound, speech, the bundled font
+- `src/hub.cpp`: Pulse Hub's people, and workouts as the records it takes. `src/http.cpp` and `src/json.h` are under it.
 - `src/update.cpp`: auto-update from this repo's GitHub Releases, with a SHA-256 check on the download
 - `src/selftest.cpp`: checks, including a 60-minute countdown that must end exactly on time
 - `lang/en.txt`, `lang/zh-Hans.txt`: every visible string. Edit them without rebuilding. To add a language, copy
@@ -93,6 +94,7 @@ ended in its first 30 seconds.
   The first time, it also downloads Noto Sans SC (SIL OFL) into `build\fonts\`.
 - `console-setup.cmd`: makes the app start at sign-in and open straight to the desktop. The installer offers it.
   `console-setup.cmd remove` undoes it.
+- `installer/test-hub.ps1`: CI only; runs the app against a real Pulse Hub and checks what arrives
 - `VERSION`, `bump.cmd`, `package.cmd`, `installer\`, `.github/workflows/`: versioning, the release zip, the
   installer, CI on every push and pull request, and one-click releases from the Actions tab
 
@@ -105,7 +107,9 @@ updates** in Settings, and installs it by itself. To publish a release, go to th
 Data goes in `Data\` in the install folder: `settings.txt`, `presets.txt`, `running.txt` (the workout in progress), and
 `History\<profile>.txt` (a block of `key=value` lines per workout), `profiles.txt` (each person's name in each
 language; the history file is named after the first of them), and `exercises.txt` (your own exercises, and the
-built-in ones hidden). History stores each exercise's id; history from before exercises had ids is matched to them by
+built-in ones hidden). `profiles.txt` also has who each person is on the hub, and each workout in History whether it has been
+sent (`hub=waiting`, `sent` or `refused`). `device=` in `settings.txt` is the tablet's name on the hub, `gym-tablet` unless you
+change it there. History stores each exercise's id; history from before exercises had ids is matched to them by
 name, in any language, when the app starts, and names it doesn't know become exercises of your own. Version 1's strength logs,
 `Strength\<profile>.csv`, are copied into History the first time version 2 starts, and the folder is kept as
 `Strength.imported`.
@@ -133,17 +137,33 @@ settings screens.
 - `--shot NAME FILE.png` draws one screen to a PNG without the tablet, for checking layouts in each language. The names
   are listed in `shot()` in `main.cpp`.
 
-## Next: Pulse Hub
+## Pulse Hub
 
-Planned, not built. The shared rules are in Pulse Home: [the workout record](https://github.com/jackxuhong/pulse-home/blob/main/architecture/workout-record.md),
+Settings → Pulse Hub: type the hub's address, such as `http://your-hub:8080`, and tap **Connect**. Without one, the
+timer works as before and keeps everything on the tablet. That screen shows whether the hub answers, when it last did,
+and how many workouts are waiting to go.
+
+- **People:** each person on the hub is listed there. **Link** asks who they are on this tablet: someone already here, who
+  keeps their history, or someone new. From then on their name comes from the hub, in the app's language. Guest, and
+  people who aren't matched, stay on the tablet only. **Unlink** stops sending; nothing is deleted on either side.
+- **Workouts** of matched people are saved in History first, then sent: after each workout, when the app starts, and every
+  minute while the hub can't be reached. Nothing is sent during a workout. A workout's page in History says whether it's
+  on the hub, waiting, or wasn't accepted.
+- **Older history** stays on the tablet until you tap **Send older workouts**. Sending twice never makes a copy.
+- Deleting a workout or a person here doesn't delete them on the hub.
+
+Weights are sent in the unit chosen in Settings → Weight. Timer workouts are filed on the hub as "other", with their
+plan, rounds and laps kept in the record; its web page doesn't show those yet. Built-in exercises are sent by their
+English names, matched to the hub's starter list where that calls them something else.
+
+If you move to a different hub (not just a new address for the same one), unlink everyone first: ids belong to one hub.
+
+The shared rules are in Pulse Home: [the workout record](https://github.com/jackxuhong/pulse-home/blob/main/architecture/workout-record.md),
 [how a device works with the hub](https://github.com/jackxuhong/pulse-home/blob/main/architecture/device-integration.md) and the
 [API](https://github.com/jackxuhong/pulse-home/blob/main/architecture/api.md).
 
-- People come from the hub and are cached here, so the timer works offline. Guests, and people kept on the tablet only,
-  never sync on their own.
-- Finished workouts are saved here first, then sent to the hub from an outbox. Older history can go up the same way.
-- Exercises come from the hub's library.
-- Live data over MQTT for Home Assistant: time left, round, what's next.
+**Not built yet:** the hub's exercise library, sending a person or an exercise from the tablet to the hub, and live data
+over MQTT for Home Assistant.
 
 Not planned for now: heart rate, coaching, any cloud service.
 

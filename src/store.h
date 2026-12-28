@@ -3,7 +3,7 @@
 //   presets.txt    one block per preset, blank line between; written with the built-ins the first time
 //   running.txt    the workout or strength session in progress, so a restart picks it up
 //   History\<profile>.txt    the profile's workouts, one block each, oldest first
-//   profiles.txt   each profile's name in each language
+//   profiles.txt   each profile's name in each language, and who they are on Pulse Hub
 //   Strength.imported\       version 1's strength logs (<profile>.csv), kept after they're copied into History
 //   exercises.txt  your own exercises, and the built-in ones taken off the lists
 #pragma once
@@ -28,10 +28,13 @@ struct Settings {
     std::wstring profile = L"Guest";              // who's training
     bool lb = false;                              // weights shown in pounds; always saved in kg
     unsigned equipMissing = 0;                    // Equip bits of what the gym doesn't have
+    std::wstring hub;                             // Pulse Hub's address, "http://host:port"; empty: no hub
+    std::wstring device = L"gym-tablet";          // this tablet's name on the hub; only changed in the file
 };
 Settings loadSettings();
 bool saveSettings(const Settings& s);
 
+const wchar_t* modeId(Mode m);  // "tabata", as saved
 std::vector<Plan> builtinPresets();
 std::vector<Plan> loadPresets();
 bool savePresets(const std::vector<Plan>& v);
@@ -61,12 +64,18 @@ bool deleteProfile(const std::wstring& name);  // and its history
 // A profile's name in each UI language: language code -> name. The profile's id (above) stays its file name; one not in
 // profiles.txt (from before names per language) is called by its id in every language.
 typedef std::map<std::wstring, std::wstring> Names;
-std::map<std::wstring, Names> loadProfileNames();  // id -> names
-bool saveProfileNames(const std::map<std::wstring, Names>& m);
+struct Person {
+    Names names;
+    std::wstring hub;  // their id on Pulse Hub, digits; empty: only on this tablet
+};
+std::map<std::wstring, Person> loadPeople();  // by profile id
+bool savePeople(const std::map<std::wstring, Person>& m);
+std::wstring freeProfile(const std::wstring& name);  // `name` made fit for a new profile's id
 // The name in `lang`, else in the first language of `order` that has one, else "".
 std::wstring nameIn(const Names& n, const std::wstring& lang, const std::vector<std::wstring>& order);
 
 // ---- history: one Entry per workout
+enum class Sent { No, Waiting, Yes, Refused };  // to Pulse Hub. No: not meant to go, or from before the hub was set up
 struct Entry {
     long long when = 0;   // wall-clock ms it started, which is also its id
     int secs = 0;         // how long it took; 0 if not known (version 1's strength logs)
@@ -77,10 +86,13 @@ struct Entry {
     std::vector<long long> laps;  // stopwatch lap times, active ms
     std::vector<Lift> lifts;      // strength: exercises in the order done, and their sets
     std::vector<SetLog> log;
+    Sent hub = Sent::No;
 };
 std::vector<Entry> loadHistory(const std::wstring& profile);  // oldest first
 bool saveEntry(const std::wstring& profile, const Entry& e);   // replaces the entry with the same `when`, or adds it
 bool deleteEntry(const std::wstring& profile, long long when);
+bool setSent(const std::wstring& profile, long long when, Sent s);  // false if it can't be saved; fine if it's been deleted
+bool sendOlder(const std::wstring& profile);  // every No and Refused becomes Waiting
 std::vector<std::wstring> recentExercises(const std::wstring& profile, size_t max);  // ids, newest first, no repeats
 // The last time `profile` did exercise `id`: that lift and its last set. False if never.
 bool lastLift(const std::wstring& profile, const std::wstring& id, Lift* lift, SetLog* set);
